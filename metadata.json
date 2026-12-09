@@ -1,0 +1,6 @@
+{
+  "name": "Mustafa Brand",
+  "description": "خانەی لوکس و شیکپۆشیی پیاوان لە کوردستان — جلوبەرگ، پێڵاو، بۆنی ئۆرجیناڵ، کاتژمێر و جوانکاری.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

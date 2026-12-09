@@ -1,0 +1,92 @@
+@import "tailwindcss";
+
+@theme {
+  --color-obsidian: #0A0A0B;
+  --color-charcoal: #131317;
+  --color-gold: #D4AF37;
+  --color-gold-light: #E8CC6D;
+  --color-ivory: #F8F7F4;
+  --color-crimson: #DC2626;
+
+  --font-kurdish: "Noto Kufi Arabic", "Vazirmatn", sans-serif;
+  --font-serif-luxury: "Playfair Display", Georgia, serif;
+  --font-latin: "Inter", sans-serif;
+  --font-mono-tabular: "JetBrains Mono", monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-kurdish);
+    background-color: #0A0A0B;
+    color: #F8F7F4;
+  }
+
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.font-luxury {
+  font-family: var(--font-serif-luxury);
+}
+
+.font-latin {
+  font-family: var(--font-latin);
+}
+
+.font-tabular {
+  font-family: var(--font-mono-tabular);
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes mustafaSlowScroll {
+  0% {
+    transform: translate3d(0%, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.mustafa-marquee-track {
+  animation: mustafaSlowScroll 85s linear infinite;
+  will-change: transform;
+}
+
+.mustafa-marquee-track:hover {
+  animation-play-state: paused;
+}
+
+@keyframes gold-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(212, 175, 55, 0.1) 50%,
+    transparent 80%
+  );
+  animation: gold-shimmer 1.6s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mustafa-marquee-track,
+  .skeleton-shimmer::after {
+    animation: none;
+  }
+}

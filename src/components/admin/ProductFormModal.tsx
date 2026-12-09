@@ -1,0 +1,1062 @@
+import { useState, useEffect, useMemo, FormEvent, DragEvent, KeyboardEvent } from 'react';
+import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check } from 'lucide-react';
+import {
+  getDiscountPercent,
+  normalizeCategory,
+  parseSizesList,
+  sortSizesList,
+} from '../../lib/format';
+import { uploadProductImage } from '../../lib/imageUpload';
+import { STORE_CONFIG, supabase } from '../../lib/supabase';
+import { CATEGORIES, CategoryKey, LUXURY_BRANDS, Product, ProductSpecs } from '../../types/product';
+
+const SHOE_SIZE_PRESETS_KEY = 'mustafa_brand_shoe_size_presets_v1';
+const CLOTHES_SIZE_PRESETS_KEY = 'mustafa_brand_clothes_size_presets_v1';
+
+const DEFAULT_SHOE_PRESETS = ['38', '39', '40', '41', '42', '43', '44', '45', '46'];
+const DEFAULT_CLOTHES_PRESETS = ['S', 'M', 'L', 'XL', 'XXL', '3XL', '30', '32', '34', '36'];
+
+function loadSizePresets(storageKey: string, fallback: string[], cat: CategoryKey): string[] {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return sortSizesList(
+        parsed.map((v) => String(v).trim()).filter(Boolean),
+        cat
+      );
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
+
+interface ProductFormModalProps {
+  isOpen: boolean;
+  editingProduct: Product | null;
+  availableBrands: string[];
+  onClose: () => void;
+  onSaved: () => void;
+}
+
+export function ProductFormModal({
+  isOpen,
+  editingProduct,
+  availableBrands,
+  onClose,
+  onSaved,
+}: ProductFormModalProps) {
+  const [name, setName] = useState('');
+  const [code, setCode] = useState('');
+  const [barcode, setBarcode] = useState('');
+  const [category, setCategory] = useState<CategoryKey>('clothes');
+  const [brand, setBrand] = useState('');
+  const [isCustomBrandMode, setIsCustomBrandMode] = useState(false);
+  const [stockQty, setStockQty] = useState('1');
+  const [price, setPrice] = useState('');
+  const [discountPrice, setDiscountPrice] = useState('');
+  const [discountPercent, setDiscountPercent] = useState('');
+  const [qualityNote, setQualityNote] = useState('');
+  const [description, setDescription] = useState('');
+  const [imageUrl, setImageUrl] = useState('');
+  const [imageUrl2, setImageUrl2] = useState('');
+  const [isActive, setIsActive] = useState(true);
+
+  // Category-specific dynamic specs
+  const [topNotes, setTopNotes] = useState('');
+  const [heartNotes, setHeartNotes] = useState('');
+  const [baseNotes, setBaseNotes] = useState('');
+  const [season, setSeason] = useState('');
+
+  const [sizesInput, setSizesInput] = useState('');
+  const [materialFit, setMaterialFit] = useState('');
+
+  const [caseSize, setCaseSize] = useState('');
+  const [strapType, setStrapType] = useState('');
+  const [waterResistance, setWaterResistance] = useState('');
+
+  const [skinType, setSkinType] = useState('');
+  const [usageGuide, setUsageGuide] = useState('');
+
+  const [uploadingSlot, setUploadingSlot] = useState<1 | 2 | null>(null);
+  const [draggingSlot, setDraggingSlot] = useState<1 | 2 | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const [newSizeInput, setNewSizeInput] = useState('');
+  const [shoePresets, setShoePresets] = useState<string[]>(() =>
+    loadSizePresets(SHOE_SIZE_PRESETS_KEY, DEFAULT_SHOE_PRESETS, 'shoes')
+  );
+  const [clothesPresets, setClothesPresets] = useState<string[]>(() =>
+    loadSizePresets(CLOTHES_SIZE_PRESETS_KEY, DEFAULT_CLOTHES_PRESETS, 'clothes')
+  );
+
+  const mergedBrands = useMemo(() => {
+    const map = new Map<string, string>();
+    [...LUXURY_BRANDS, ...availableBrands].forEach((b) => {
+      const trimmed = b.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!map.has(key)) map.set(key, trimmed);
+    });
+    if (editingProduct?.brand?.trim()) {
+      const trimmed = editingProduct.brand.trim();
+      const key = trimmed.toLowerCase();
+      if (!map.has(key)) map.set(key, trimmed);
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [availableBrands, editingProduct]);
+
+  const activeSizeTokens = useMemo(() => {
+    return sizesInput
+      .split(/[,،/]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  }, [sizesInput]);
+
+  const displayedSizeOptions = useMemo(() => {
+    if (category !== 'shoes' && category !== 'clothes') return [];
+    const basePresets = category === 'shoes' ? shoePresets : clothesPresets;
+    return sortSizesList([...basePresets, ...activeSizeTokens], category);
+  }, [category, shoePresets, clothesPresets, activeSizeTokens]);
+
+  const saveCategoryPresets = (cat: CategoryKey, list: string[]) => {
+    const sorted = sortSizesList(list, cat);
+    if (cat === 'shoes') {
+      setShoePresets(sorted);
+      try {
+        localStorage.setItem(SHOE_SIZE_PRESETS_KEY, JSON.stringify(sorted));
+      } catch {
+        // Ignore storage errors
+      }
+    } else if (cat === 'clothes') {
+      setClothesPresets(sorted);
+      try {
+        localStorage.setItem(CLOTHES_SIZE_PRESETS_KEY, JSON.stringify(sorted));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
+
+  const togglePresetSize = (sizeOpt: string) => {
+    const exists = activeSizeTokens.some((s) => s.toLowerCase() === sizeOpt.toLowerCase());
+    const nextTokens = exists
+      ? activeSizeTokens.filter((s) => s.toLowerCase() !== sizeOpt.toLowerCase())
+      : sortSizesList([...activeSizeTokens, sizeOpt], category);
+    setSizesInput(nextTokens.join(', '));
+  };
+
+  const removeSizeFromProductAndPresets = (sizeOpt: string) => {
+    const nextTokens = activeSizeTokens.filter((s) => s.toLowerCase() !== sizeOpt.toLowerCase());
+    setSizesInput(nextTokens.join(', '));
+
+    const currentPresets = category === 'shoes' ? shoePresets : clothesPresets;
+    const nextPresets = currentPresets.filter((s) => s.toLowerCase() !== sizeOpt.toLowerCase());
+    saveCategoryPresets(category, nextPresets);
+  };
+
+  const handleAddCustomSize = () => {
+    const parts = newSizeInput
+      .split(/[,،/]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (parts.length === 0) return;
+
+    const normalizedParts = parts.map((p) => (category === 'clothes' ? p.toUpperCase() : p));
+    const nextTokens = sortSizesList([...activeSizeTokens, ...normalizedParts], category);
+    setSizesInput(nextTokens.join(', '));
+
+    const currentPresets = category === 'shoes' ? shoePresets : clothesPresets;
+    saveCategoryPresets(category, [...currentPresets, ...normalizedParts]);
+    setNewSizeInput('');
+  };
+
+  const handleCustomSizeKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      handleAddCustomSize();
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setError(null);
+    setIsCustomBrandMode(false);
+    setNewSizeInput('');
+
+    if (editingProduct) {
+      setName(editingProduct.name || '');
+      setCode(editingProduct.code || '');
+      setBarcode(editingProduct.barcode || '');
+      const normCat = normalizeCategory(editingProduct.category);
+      setCategory(normCat);
+      setBrand(editingProduct.brand || '');
+      setStockQty(String(editingProduct.stock_qty ?? 0));
+      setPrice(String(editingProduct.price ?? ''));
+
+      const dp = editingProduct.discount_price;
+      if (dp && dp > 0 && dp < editingProduct.price) {
+        setDiscountPrice(String(dp));
+        setDiscountPercent(String(getDiscountPercent(editingProduct.price, dp)));
+      } else {
+        setDiscountPrice('');
+        setDiscountPercent('');
+      }
+
+      setQualityNote(editingProduct.quality_note || '');
+      setDescription(editingProduct.description || '');
+      setImageUrl(editingProduct.image_url || '');
+      setImageUrl2(editingProduct.image_url_2 || '');
+      setIsActive(editingProduct.is_active ?? true);
+
+      const s = editingProduct.specs || {};
+      setTopNotes(s.top_notes || '');
+      setHeartNotes(s.heart_notes || '');
+      setBaseNotes(s.base_notes || '');
+      setSeason(s.season || '');
+
+      const parsedSizes = parseSizesList(s);
+      setSizesInput(parsedSizes.join(', '));
+      setMaterialFit(s.material_fit || '');
+
+      setCaseSize(s.case_size || '');
+      setStrapType(s.strap_type || '');
+      setWaterResistance(s.water_resistance || '');
+
+      setSkinType(s.skin_type || '');
+      setUsageGuide(s.usage_guide || '');
+    } else {
+      setName('');
+      setCode('');
+      setBarcode('');
+      setCategory('clothes');
+      setBrand('');
+      setStockQty('1');
+      setPrice('');
+      setDiscountPrice('');
+      setDiscountPercent('');
+      setQualityNote('100% Original');
+      setDescription('');
+      setImageUrl('');
+      setImageUrl2('');
+      setIsActive(true);
+
+      setTopNotes('');
+      setHeartNotes('');
+      setBaseNotes('');
+      setSeason('');
+      setSizesInput('');
+      setMaterialFit('');
+      setCaseSize('');
+      setStrapType('');
+      setWaterResistance('');
+      setSkinType('');
+      setUsageGuide('');
+    }
+  }, [isOpen, editingProduct]);
+
+  if (!isOpen) return null;
+
+  const handlePriceChange = (val: string) => {
+    setPrice(val);
+    const numPrice = Number(val);
+    const numPct = Number(discountPercent);
+    if (numPrice > 0 && numPct > 0 && numPct < 100) {
+      setDiscountPrice(String(Math.round(numPrice * (1 - numPct / 100))));
+    }
+  };
+
+  const handlePercentChange = (val: string) => {
+    setDiscountPercent(val);
+    const numPrice = Number(price);
+    const numPct = Number(val);
+    if (!val.trim() || numPct <= 0) {
+      setDiscountPrice('');
+      return;
+    }
+    if (numPrice > 0 && numPct > 0 && numPct < 100) {
+      setDiscountPrice(String(Math.round(numPrice * (1 - numPct / 100))));
+    }
+  };
+
+  const handleDiscountPriceChange = (val: string) => {
+    setDiscountPrice(val);
+    const numPrice = Number(price);
+    const numDp = Number(val);
+    if (!val.trim() || numDp <= 0) {
+      setDiscountPercent('');
+      return;
+    }
+    if (numPrice > 0 && numDp < numPrice) {
+      setDiscountPercent(String(Math.round(((numPrice - numDp) / numPrice) * 100)));
+    } else {
+      setDiscountPercent('');
+    }
+  };
+
+  const processFile = async (file: File, slot: 1 | 2) => {
+    if (!file.type.startsWith('image/')) {
+      setError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      return;
+    }
+    setError(null);
+    setUploadingSlot(slot);
+    try {
+      const publicUrl = await uploadProductImage(file, code || name || 'product', slot);
+      if (slot === 1) {
+        setImageUrl(publicUrl);
+      } else {
+        setImageUrl2(publicUrl);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنەدا');
+    } finally {
+      setUploadingSlot(null);
+    }
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>, slot: 1 | 2) => {
+    e.preventDefault();
+    setDraggingSlot(null);
+    const file = e.dataTransfer.files?.[0];
+    if (file) processFile(file, slot);
+  };
+
+  const buildSpecsPayload = (): ProductSpecs | null => {
+    const obj: ProductSpecs = {};
+
+    if (category === 'perfume') {
+      if (topNotes.trim()) obj.top_notes = topNotes.trim();
+      if (heartNotes.trim()) obj.heart_notes = heartNotes.trim();
+      if (baseNotes.trim()) obj.base_notes = baseNotes.trim();
+      if (season.trim()) obj.season = season.trim();
+    } else if (category === 'clothes' || category === 'shoes') {
+      const sizesArray = sortSizesList(
+        sizesInput
+          .split(/[,،/]+/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        category
+      );
+      if (sizesArray.length > 0) obj.sizes = sizesArray;
+      if (materialFit.trim()) obj.material_fit = materialFit.trim();
+    } else if (category === 'watch') {
+      if (caseSize.trim()) obj.case_size = caseSize.trim();
+      if (strapType.trim()) obj.strap_type = strapType.trim();
+      if (waterResistance.trim()) obj.water_resistance = waterResistance.trim();
+    } else if (category === 'cosmetic') {
+      if (skinType.trim()) obj.skin_type = skinType.trim();
+      if (usageGuide.trim()) obj.usage_guide = usageGuide.trim();
+    }
+
+    return Object.keys(obj).length > 0 ? obj : null;
+  };
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    if (!name.trim() || !code.trim() || !brand.trim()) {
+      setError('ناو، کۆد و براند پێویستن.');
+      return;
+    }
+
+    const numericPrice = Math.max(0, Math.round(Number(price)));
+    if (!numericPrice) {
+      setError('تکایە نرخێکی دروست بنووسە.');
+      return;
+    }
+
+    const numericStock = Math.max(0, Math.round(Number(stockQty) || 0));
+    const numericDiscount = discountPrice.trim() ? Math.round(Number(discountPrice)) : null;
+
+    if (numericDiscount !== null && (numericDiscount <= 0 || numericDiscount >= numericPrice)) {
+      setError('نرخی داشکاندن دەبێت لە سفر گەورەتر و لە نرخی ئەسڵی کەمتر بێت.');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const payload = {
+        name: name.trim(),
+        code: code.trim(),
+        barcode: barcode.trim() || null,
+        category,
+        brand: brand.trim(),
+        stock_qty: numericStock,
+        price: numericPrice,
+        discount_price: numericDiscount,
+        quality_note: qualityNote.trim() || null,
+        description: description.trim() || null,
+        image_url: imageUrl.trim() || null,
+        image_url_2: imageUrl2.trim() || null,
+        specs: buildSpecsPayload(),
+        is_active: isActive,
+      };
+
+      if (editingProduct) {
+        const { error: updateErr } = await supabase
+          .from(STORE_CONFIG.PRODUCTS_TABLE)
+          .update(payload)
+          .eq('id', editingProduct.id);
+        if (updateErr) throw updateErr;
+      } else {
+        const { error: insertErr } = await supabase
+          .from(STORE_CONFIG.PRODUCTS_TABLE)
+          .insert(payload);
+        if (insertErr) throw insertErr;
+      }
+
+      onSaved();
+      onClose();
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'هەڵە لە پاشەکەوتکردن';
+      setError(msg);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const renderUploadSlot = (slot: 1 | 2, label: string, url: string, onClear: () => void) => {
+    const isUploading = uploadingSlot === slot;
+    const isDragging = draggingSlot === slot;
+
+    return (
+      <div>
+        <label className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80">{label}</label>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDraggingSlot(slot);
+          }}
+          onDragLeave={() => setDraggingSlot(null)}
+          onDrop={(e) => handleDrop(e, slot)}
+          className={`relative flex min-h-[108px] flex-col items-center justify-center rounded-xl border-2 border-dashed p-3 transition-colors ${
+            isDragging
+              ? 'border-[#D4AF37] bg-[#D4AF37]/10'
+              : 'border-white/15 bg-[#0A0A0B] hover:border-[#D4AF37]/50'
+          }`}
+        >
+          {isUploading ? (
+            <div className="flex items-center gap-2 py-3 text-xs text-[#D4AF37]">
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>خەریکی بارکردنە...</span>
+            </div>
+          ) : url ? (
+            <div className="flex w-full items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={url}
+                  alt={label}
+                  referrerPolicy="no-referrer"
+                  className="h-14 w-14 shrink-0 rounded-lg border border-white/15 object-cover"
+                />
+                <div className="min-w-0 text-xs">
+                  <p className="font-medium text-emerald-400">بارکراوە</p>
+                  <p dir="ltr" className="truncate text-[11px] text-[#F8F7F4]/50">
+                    {code ? `${code}_${slot}.webp` : `slot_${slot}.webp`}
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                <label className="cursor-pointer rounded-lg border border-white/15 bg-[#131317] px-2.5 py-1.5 text-[11px] hover:border-[#D4AF37]">
+                  گۆڕین
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) processFile(file, slot);
+                      e.currentTarget.value = '';
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={onClear}
+                  className="rounded-lg border border-[#DC2626]/40 p-1.5 text-[#FCA5A5] hover:bg-[#DC2626]/15"
+                  aria-label="سڕینەوەی وێنە"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          ) : (
+            <label className="flex cursor-pointer flex-col items-center py-2 text-center">
+              <Upload className="h-5 w-5 text-[#D4AF37]" />
+              <span className="mt-1.5 text-xs font-medium text-[#F8F7F4]">
+                ڕابکێشە یان کلیک بکە
+              </span>
+              <span className="mt-0.5 text-[10px] text-[#F8F7F4]/45">
+                WebP · Max 1000px · 0.8
+              </span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) processFile(file, slot);
+                  e.currentTarget.value = '';
+                }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+    >
+      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#D4AF37]/25 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+          <h2 className="text-lg font-bold text-[#F8F7F4]">
+            {editingProduct ? 'دەستکاریکردنی کاڵا' : 'زیادکردنی کاڵای نوێ'}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="داخستن"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 text-[#F8F7F4]/70 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="mt-5 space-y-5">
+          {/* Dual Image Uploader */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {renderUploadSlot(1, 'وێنەی ١ (سەرەکی)', imageUrl, () => setImageUrl(''))}
+            {renderUploadSlot(
+              2,
+              'وێنەی ٢ (لاوەکی / نۆتی بۆن / وردەکاری)',
+              imageUrl2,
+              () => setImageUrl2('')
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">ناوی کاڵا (English) *</label>
+              <input
+                type="text"
+                dir="ltr"
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Giorgio Armani Acqua Di Gio Profumo 100ml"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">کۆد (Code) *</label>
+              <input
+                type="text"
+                dir="ltr"
+                required
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder="MB-1042"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-tabular text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">بارکۆد (Barcode)</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={barcode}
+                onChange={(e) => setBarcode(e.target.value)}
+                placeholder="3614272648401"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-tabular text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">بەش (Category) *</label>
+              <select
+                value={category}
+                onChange={(e) => setCategory(e.target.value as CategoryKey)}
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              >
+                {CATEGORIES.map((c) => (
+                  <option key={c.key} value={c.key}>
+                    {c.labelKu} ({c.labelEn})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs text-[#F8F7F4]/75">براند (Brand) *</label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isCustomBrandMode) {
+                      setIsCustomBrandMode(false);
+                    } else {
+                      setBrand('');
+                      setIsCustomBrandMode(true);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#D4AF37] hover:underline"
+                >
+                  {isCustomBrandMode ? (
+                    <span>هەڵبژاردن لە لیست</span>
+                  ) : (
+                    <>
+                      <Plus className="h-3 w-3" />
+                      <span>زیادکردنی براندی نوێ</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {isCustomBrandMode ? (
+                <input
+                  type="text"
+                  dir="ltr"
+                  required
+                  autoFocus
+                  value={brand}
+                  onChange={(e) => setBrand(e.target.value)}
+                  placeholder="ناوی براندی نوێ بنووسە (نمونە: Prada)"
+                  className="w-full rounded-lg border border-[#D4AF37]/50 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              ) : (
+                <select
+                  dir="ltr"
+                  required
+                  value={brand}
+                  onChange={(e) => {
+                    if (e.target.value === '__NEW__') {
+                      setBrand('');
+                      setIsCustomBrandMode(true);
+                    } else {
+                      setBrand(e.target.value);
+                    }
+                  }}
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                >
+                  <option value="" disabled>
+                    براندێک هەڵبژێرە...
+                  </option>
+                  {mergedBrands.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                  <option value="__NEW__">➕ زیادکردنی براندی نوێ...</option>
+                </select>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">بڕ لە کۆگا (Stock Qty) *</label>
+              <input
+                type="number"
+                min={0}
+                dir="ltr"
+                required
+                value={stockQty}
+                onChange={(e) => setStockQty(e.target.value)}
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-tabular text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs text-[#F8F7F4]/75">تێبینی کوالێتی (Quality Note)</label>
+              <input
+                type="text"
+                dir="ltr"
+                value={qualityNote}
+                onChange={(e) => setQualityNote(e.target.value)}
+                placeholder="100% Original"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          {/* Smart Dynamic Category Specs Form */}
+          <div className="rounded-xl border border-[#D4AF37]/25 bg-[#0A0A0B] p-4">
+            <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37]">
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>تایبەتمەندییەکانی بەش ({CATEGORIES.find((c) => c.key === category)?.labelKu})</span>
+            </div>
+
+            {category === 'perfume' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    نۆتی سەرەتا (Top Notes)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={topNotes}
+                    onChange={(e) => setTopNotes(e.target.value)}
+                    placeholder="Bergamot, Sea Notes"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    نۆتی ناوەڕاست (Heart Notes)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={heartNotes}
+                    onChange={(e) => setHeartNotes(e.target.value)}
+                    placeholder="Rosemary, Sage, Geranium"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    نۆتی بنچینە (Base Notes)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={baseNotes}
+                    onChange={(e) => setBaseNotes(e.target.value)}
+                    placeholder="Incense, Patchouli, Amber"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">وەرز (Season)</label>
+                  <input
+                    type="text"
+                    value={season}
+                    onChange={(e) => setSeason(e.target.value)}
+                    placeholder="زستانە / هاوینە / گشتی"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {(category === 'clothes' || category === 'shoes') && (
+              <div className="space-y-4">
+                <div>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-[11px] font-medium text-[#F8F7F4]/75">
+                      قەبارە بەردەستەکان (کلیک بۆ هەڵبژاردن / لابردن، × بۆ سڕینەوە لە لیست)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        saveCategoryPresets(
+                          category,
+                          category === 'shoes' ? DEFAULT_SHOE_PRESETS : DEFAULT_CLOTHES_PRESETS
+                        )
+                      }
+                      className="text-[11px] text-[#F8F7F4]/45 hover:text-[#D4AF37]"
+                    >
+                      گەڕاندنەوەی لیستی بنەڕەتی
+                    </button>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {displayedSizeOptions.map((sizeOpt) => {
+                      const checked = activeSizeTokens.some(
+                        (s) => s.toLowerCase() === sizeOpt.toLowerCase()
+                      );
+                      return (
+                        <div
+                          key={sizeOpt}
+                          className={`inline-flex min-h-[36px] items-center rounded-lg border transition-colors ${
+                            checked
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/65 hover:border-[#D4AF37]/40 hover:text-[#F8F7F4]'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => togglePresetSize(sizeOpt)}
+                            className="inline-flex h-full items-center gap-1.5 px-2.5 py-1.5 font-tabular text-xs font-semibold"
+                          >
+                            <span
+                              className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                                checked
+                                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
+                                  : 'border-white/30 bg-transparent text-transparent'
+                              }`}
+                            >
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                            <span dir="ltr">{sizeOpt}</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              removeSizeFromProductAndPresets(sizeOpt);
+                            }}
+                            aria-label={`سڕینەوەی قەبارەی ${sizeOpt}`}
+                            title="سڕینەوە لە لیست"
+                            className="flex h-full items-center border-r border-white/10 px-1.5 text-[#F8F7F4]/45 transition-colors hover:text-[#FCA5A5]"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Add New Custom Size + Material & Fit */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      ➕ قیاسی نوێ ({category === 'shoes' ? 'وەک 42.5' : 'وەک 31 یان 4XL'})
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={newSizeInput}
+                        onChange={(e) => setNewSizeInput(e.target.value)}
+                        onKeyDown={handleCustomSizeKeyDown}
+                        placeholder={category === 'shoes' ? '42.5' : '31'}
+                        className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomSize}
+                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#D4AF37]/50 bg-[#131317] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>زیادکردن</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      قوماش و فیت (Material & Fit)
+                    </label>
+                    <input
+                      type="text"
+                      value={materialFit}
+                      onChange={(e) => setMaterialFit(e.target.value)}
+                      placeholder="لۆکەی ١٠٠٪ - Slim Fit"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {category === 'watch' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    قەبارەی قەپاغ (Case Size)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={caseSize}
+                    onChange={(e) => setCaseSize(e.target.value)}
+                    placeholder="42mm"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    جۆری قایش (Strap Type)
+                  </label>
+                  <input
+                    type="text"
+                    value={strapType}
+                    onChange={(e) => setStrapType(e.target.value)}
+                    placeholder="چەرم / ستیل"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    بەرگەگرتنی ئاو (Water Resistance)
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={waterResistance}
+                    onChange={(e) => setWaterResistance(e.target.value)}
+                    placeholder="50m / 5 ATM"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+
+            {category === 'cosmetic' && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    جۆری پێست (Skin Type)
+                  </label>
+                  <input
+                    type="text"
+                    value={skinType}
+                    onChange={(e) => setSkinType(e.target.value)}
+                    placeholder="هەموو جۆرە پێستێک / چەور / وشک"
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                    ڕێنمایی بەکارهێنان (Usage Guide)
+                  </label>
+                  <input
+                    type="text"
+                    value={usageGuide}
+                    onChange={(e) => setUsageGuide(e.target.value)}
+                    placeholder="ڕۆژانە بەیانیان و ئێواران..."
+                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Price & Bidirectional Discount Calculator */}
+          <div className="rounded-xl border border-[#D4AF37]/25 bg-[#0A0A0B] p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37]">
+                <Percent className="h-3.5 w-3.5" />
+                <span>نرخ و حاسیبەی داشکاندن</span>
+              </span>
+              {(discountPrice || discountPercent) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDiscountPrice('');
+                    setDiscountPercent('');
+                  }}
+                  className="text-xs text-[#FCA5A5] hover:underline"
+                >
+                  سڕینەوەی داشکاندن
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                  نرخی ئەسڵی (IQD) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  required
+                  value={price}
+                  onChange={(e) => handlePriceChange(e.target.value)}
+                  placeholder="150000"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                  ڕێژەی داشکاندن (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={99}
+                  dir="ltr"
+                  value={discountPercent}
+                  onChange={(e) => handlePercentChange(e.target.value)}
+                  placeholder="20"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                  نرخی داشکاندن (IQD)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  dir="ltr"
+                  value={discountPrice}
+                  onChange={(e) => handleDiscountPriceChange(e.target.value)}
+                  placeholder="120000"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-sm text-[#D4AF37] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-[#F8F7F4]/75">وەسف و وردەکاری</label>
+            <textarea
+              rows={2}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="وردەکاری زیاتر دەربارەی کاڵاکە..."
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-[#F8F7F4]/85">
+            <input
+              type="checkbox"
+              checked={isActive}
+              onChange={(e) => setIsActive(e.target.checked)}
+              className="h-4 w-4 accent-[#D4AF37]"
+            />
+            <span>چالاکە لە فرۆشگادا نیشان بدرێت</span>
+          </label>
+
+          {error && (
+            <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+              {error}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-3 border-t border-white/10 pt-4">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-white/15 px-4 py-2 text-sm text-[#F8F7F4]/75 hover:text-[#F8F7F4]"
+            >
+              پاشگەزبوونەوە
+            </button>
+            <button
+              type="submit"
+              disabled={saving || uploadingSlot !== null}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+            >
+              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>{editingProduct ? 'نوێکردنەوە' : 'پاشەکەوتکردن'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

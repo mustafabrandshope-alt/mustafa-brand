@@ -1,0 +1,1477 @@
+import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { Session } from '@supabase/supabase-js';
+import {
+  Plus,
+  FileSpreadsheet,
+  Search,
+  LogOut,
+  ArrowRight,
+  Loader2,
+  Camera,
+  Tag,
+  Pencil,
+  Trash2,
+  Lock,
+  AlertCircle,
+  Check,
+  Copy,
+  Image as ImageIcon,
+  Link2,
+  Package,
+  ShoppingBag,
+  Phone,
+  MapPin,
+} from 'lucide-react';
+import {
+  formatIQD,
+  formatNumber,
+  getCategoryLabel,
+  getDiscountPercent,
+  hasActiveDiscount,
+  normalizeCategory,
+  parseSizesList,
+} from '../lib/format';
+import {
+  removeProductImageIfOwned,
+  uploadHeroBanner,
+  uploadProductImage,
+  uploadStoreLogo,
+} from '../lib/imageUpload';
+import { getHeroBannerUrl, getProductShareUrl, STORE_CONFIG, supabase } from '../lib/supabase';
+import {
+  CATEGORIES,
+  LUXURY_BRANDS,
+  ORDER_STATUSES,
+  OrderRecord,
+  OrderStatus,
+  Product,
+} from '../types/product';
+import { MonogramImage } from '../components/MonogramImage';
+import { StoreLogo } from '../components/StoreLogo';
+import { ProductFormModal } from '../components/admin/ProductFormModal';
+import { QuickDiscountModal } from '../components/admin/QuickDiscountModal';
+import { CsvImportModal } from '../components/admin/CsvImportModal';
+
+interface AdminPageProps {
+  onNavigateStorefront: () => void;
+}
+
+type AdminTab = 'products' | 'orders';
+type AdminQuickFilter =
+  | 'all'
+  | 'discounts'
+  | 'missing_images'
+  | 'low_stock'
+  | 'missing_sizes';
+
+const SETUP_SQL_SNIPPET = `-- Run in Supabase SQL Editor if schema columns or permissions are missing
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS image_url_2 text;
+ALTER TABLE public.products ADD COLUMN IF NOT EXISTS specs jsonb;
+
+GRANT SELECT ON public.products TO anon, authenticated;
+GRANT INSERT, UPDATE, DELETE ON public.products TO authenticated;
+
+ALTER TABLE public.products ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Public can view active products" ON public.products
+  FOR SELECT TO anon, authenticated USING (is_active = true);
+
+CREATE POLICY "Authenticated admins manage products" ON public.products
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- Orders table (Public anon INSERT only for privacy; Admin SELECT/UPDATE/DELETE)
+CREATE TABLE IF NOT EXISTS public.orders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  order_number text NOT NULL,
+  customer_name text NOT NULL,
+  customer_phone text NOT NULL,
+  city text NOT NULL,
+  address text NOT NULL,
+  notes text DEFAULT '',
+  items jsonb NOT NULL,
+  subtotal integer NOT NULL,
+  delivery_fee integer NOT NULL,
+  total integer NOT NULL,
+  status text NOT NULL DEFAULT 'نوێ',
+  created_at timestamptz DEFAULT now()
+);
+
+GRANT INSERT ON public.orders TO anon, authenticated;
+GRANT SELECT, UPDATE, DELETE ON public.orders TO authenticated;
+
+ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Public can submit orders" ON public.orders
+  FOR INSERT TO anon, authenticated WITH CHECK (true);
+
+CREATE POLICY "Authenticated admins manage orders" ON public.orders
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);`;
+
+export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
+  const [session, setSession] = useState<Session | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('products');
+
+  const [products, setProducts] = useState<Product[]>([]);
+  const [loadingProducts, setLoadingProducts] = useState(false);
+  const [productsError, setProductsError] = useState<string | null>(null);
+  const [copiedSql, setCopiedSql] = useState(false);
+
+  // Orders state
+  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [loadingOrders, setLoadingOrders] = useState(false);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
+  const [deletingOrder, setDeletingOrder] = useState<OrderRecord | null>(null);
+  const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState<string>('all');
+  const [brandFilter, setBrandFilter] = useState<string>('all');
+  const [quickFilter, setQuickFilter] = useState<AdminQuickFilter>('all');
+
+  // Modals & Row Actions
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [discountProduct, setDiscountProduct] = useState<Product | null>(null);
+  const [isCsvOpen, setIsCsvOpen] = useState(false);
+  const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
+  const [deletingBusy, setDeletingBusy] = useState(false);
+
+  // Quick row image upload
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
+  const targetUploadProductRef = useRef<Product | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
+
+  // Store Logo & Hero Banner Upload
+  const [logoCacheBust, setLogoCacheBust] = useState<number>(() => Date.now());
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [heroCacheBust, setHeroCacheBust] = useState<number>(() => Date.now());
+  const [heroPreviewFallback, setHeroPreviewFallback] = useState(false);
+  const [uploadingHero, setUploadingHero] = useState(false);
+
+  useEffect(() => {
+    supabase.auth.getSession().then(({ data }) => {
+      setSession(data.session ?? null);
+      setAuthLoading(false);
+    });
+
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession ?? null);
+    });
+
+    return () => {
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  const fetchAllProducts = async () => {
+    setLoadingProducts(true);
+    setProductsError(null);
+    try {
+      const { data, error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .select(
+          'id, name, code, barcode, category, brand, stock_qty, price, discount_price, quality_note, description, image_url, image_url_2, specs, is_active, created_at, updated_at'
+        )
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setProducts((data as Product[]) || []);
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'هەڵە لە هێنانی داتاکان';
+      setProductsError(msg);
+    } finally {
+      setLoadingProducts(false);
+    }
+  };
+
+  const fetchAllOrders = async () => {
+    setLoadingOrders(true);
+    setOrdersError(null);
+    try {
+      const { data, error } = await supabase
+        .from(STORE_CONFIG.ORDERS_TABLE)
+        .select(
+          'id, order_number, customer_name, customer_phone, city, address, notes, items, subtotal, delivery_fee, total, status, created_at'
+        )
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setOrders((data as OrderRecord[]) || []);
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'هەڵە لە هێنانی ئۆردەرەکان';
+      setOrdersError(msg);
+    } finally {
+      setLoadingOrders(false);
+    }
+  };
+
+  useEffect(() => {
+    if (session) {
+      fetchAllProducts();
+      fetchAllOrders();
+    }
+  }, [session]);
+
+  const showToast = (msg: string) => {
+    setActionFeedback(msg);
+    window.setTimeout(() => {
+      setActionFeedback((curr) => (curr === msg ? null : curr));
+    }, 3000);
+  };
+
+  const handleLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setLoggingIn(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({
+        email: email.trim(),
+        password,
+      });
+      if (error) throw error;
+    } catch (err: unknown) {
+      setLoginError(err instanceof Error ? err.message : 'ئیمەیڵ یان وشەی نهێنی هەڵەیە.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+  };
+
+  const handleQuickImageClick = (product: Product) => {
+    targetUploadProductRef.current = product;
+    fileInputRef.current?.click();
+  };
+
+  const handleQuickImageFileChange = async (file?: File) => {
+    const target = targetUploadProductRef.current;
+    if (!file || !target) return;
+
+    setUploadingRowId(target.id);
+    try {
+      const publicUrl = await uploadProductImage(file, target.code || target.name);
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .update({ image_url: publicUrl })
+        .eq('id', target.id);
+      if (error) throw error;
+
+      setProducts((prev) =>
+        prev.map((p) => (p.id === target.id ? { ...p, image_url: publicUrl } : p))
+      );
+      showToast('وێنەی کاڵا بە سەرکەوتوویی نوێکرایەوە');
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنە');
+    } finally {
+      setUploadingRowId(null);
+      targetUploadProductRef.current = null;
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleStoreLogoUpload = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setProductsError('تکایە تەنها فایلی وێنە (PNG یان WebP) هەڵبژێرە.');
+      return;
+    }
+    setUploadingLogo(true);
+    setProductsError(null);
+    try {
+      await uploadStoreLogo(file);
+      setLogoCacheBust(Date.now());
+      showToast('لۆگۆی فرۆشگا بە سەرکەوتوویی نوێکرایەوە');
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی لۆگۆ');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleHeroBannerUpload = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setProductsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      return;
+    }
+    setUploadingHero(true);
+    setProductsError(null);
+    try {
+      await uploadHeroBanner(file);
+      setHeroPreviewFallback(false);
+      setHeroCacheBust(Date.now());
+      showToast('وێنەی سەرەکی بە سەرکەوتوویی نوێکرایەوە');
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنەی سەرەکی');
+    } finally {
+      setUploadingHero(false);
+    }
+  };
+
+  const confirmDeleteProduct = async () => {
+    if (!deletingProduct) return;
+    setDeletingBusy(true);
+    try {
+      await Promise.all([
+        removeProductImageIfOwned(deletingProduct.image_url).catch(() => undefined),
+        removeProductImageIfOwned(deletingProduct.image_url_2).catch(() => undefined),
+      ]);
+
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .delete()
+        .eq('id', deletingProduct.id);
+      if (error) throw error;
+
+      setProducts((prev) => prev.filter((p) => p.id !== deletingProduct.id));
+      showToast('کاڵاکە بە سەرکەوتوویی سڕایەوە');
+      setDeletingProduct(null);
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە سڕینەوە');
+    } finally {
+      setDeletingBusy(false);
+    }
+  };
+
+  const handleOrderStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    setUpdatingOrderId(orderId);
+    try {
+      const { error } = await supabase
+        .from(STORE_CONFIG.ORDERS_TABLE)
+        .update({ status: nextStatus })
+        .eq('id', orderId);
+      if (error) throw error;
+      setOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
+      );
+      showToast('دۆخی ئۆردەر نوێکرایەوە');
+    } catch (err: unknown) {
+      setOrdersError(err instanceof Error ? err.message : 'هەڵە لە نوێکردنەوەی دۆخ');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
+
+  const confirmDeleteOrder = async () => {
+    if (!deletingOrder) return;
+    setDeletingOrderBusy(true);
+    try {
+      const { error } = await supabase
+        .from(STORE_CONFIG.ORDERS_TABLE)
+        .delete()
+        .eq('id', deletingOrder.id);
+      if (error) throw error;
+      setOrders((prev) => prev.filter((o) => o.id !== deletingOrder.id));
+      showToast('ئۆردەرەکە سڕایەوە');
+      setDeletingOrder(null);
+    } catch (err: unknown) {
+      setOrdersError(err instanceof Error ? err.message : 'هەڵە لە سڕینەوەی ئۆردەر');
+    } finally {
+      setDeletingOrderBusy(false);
+    }
+  };
+
+  const handleCopyProductLink = async (code: string) => {
+    try {
+      await navigator.clipboard?.writeText(getProductShareUrl(code));
+      showToast('لینکی کاڵا کۆپی کرا');
+    } catch {
+      showToast('نەتوانرا لینکەکە کۆپی بکرێت');
+    }
+  };
+
+  // KPI Metrics
+  const kpis = useMemo(() => {
+    const total = products.length;
+    const discounted = products.filter((p) => hasActiveDiscount(p)).length;
+    const missingImages = products.filter((p) => !p.image_url || !p.image_url.trim()).length;
+    const lowStock = products.filter((p) => p.stock_qty <= 2).length;
+    const totalValue = products.reduce(
+      (sum, p) => sum + Math.max(0, p.stock_qty) * Math.max(0, p.price),
+      0
+    );
+    return { total, discounted, missingImages, lowStock, totalValue };
+  }, [products]);
+
+  const brands = useMemo(() => {
+    const map = new Map<string, string>();
+    products.forEach((p) => {
+      const b = p.brand?.trim();
+      if (!b) return;
+      const key = b.toLowerCase();
+      if (!map.has(key)) map.set(key, b);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [products]);
+
+  const mergedAvailableBrands = useMemo(() => {
+    const map = new Map<string, string>();
+    [...LUXURY_BRANDS, ...brands].forEach((b) => {
+      const trimmed = b.trim();
+      if (!trimmed) return;
+      const key = trimmed.toLowerCase();
+      if (!map.has(key)) map.set(key, trimmed);
+    });
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [brands]);
+
+  const existingCodes = useMemo(() => {
+    const s = new Set<string>();
+    products.forEach((p) => {
+      if (p.code) s.add(p.code.trim());
+    });
+    return s;
+  }, [products]);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return products.filter((p) => {
+      if (categoryFilter !== 'all' && normalizeCategory(p.category) !== categoryFilter) {
+        return false;
+      }
+      if (brandFilter !== 'all' && p.brand.trim().toLowerCase() !== brandFilter.trim().toLowerCase()) {
+        return false;
+      }
+      if (quickFilter === 'discounts' && !hasActiveDiscount(p)) {
+        return false;
+      }
+      if (quickFilter === 'missing_images' && p.image_url && p.image_url.trim()) {
+        return false;
+      }
+      if (quickFilter === 'low_stock' && p.stock_qty > 2) {
+        return false;
+      }
+      if (quickFilter === 'missing_sizes') {
+        const cat = normalizeCategory(p.category);
+        if (cat !== 'shoes' && cat !== 'clothes') return false;
+        if (parseSizesList(p.specs).length > 0) return false;
+      }
+      if (q) {
+        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [products, searchQuery, categoryFilter, brandFilter, quickFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((order) => {
+      if (orderStatusFilter !== 'all' && order.status !== orderStatusFilter) {
+        return false;
+      }
+      if (q) {
+        const hay = `${order.order_number} ${order.customer_name} ${order.customer_phone} ${order.city} ${order.address}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [orders, orderSearch, orderStatusFilter]);
+
+  const newOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'نوێ').length,
+    [orders]
+  );
+
+  if (authLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] text-[#D4AF37]">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    );
+  }
+
+  // Auth Gate
+  if (!session) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] px-4 py-12 text-[#F8F7F4]">
+        <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/25 bg-[#131317] p-8 shadow-2xl">
+          <div className="text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#D4AF37]/40 bg-[#0A0A0B] text-[#D4AF37]">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h1 className="mt-4 font-luxury text-2xl font-semibold text-[#F8F7F4]">
+              Mustafa <span className="text-[#D4AF37]">Brand</span>
+            </h1>
+            <p className="mt-1 text-sm text-[#F8F7F4]/65">بەشی بەڕێوەبەر — چوونەژوورەوە</p>
+          </div>
+
+          <form onSubmit={handleLogin} className="mt-7 space-y-4">
+            <div>
+              <label htmlFor="admin-email" className="mb-1 block text-xs text-[#F8F7F4]/75">
+                ئیمەیڵ
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                dir="ltr"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@mustafabrand.com"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="admin-password" className="mb-1 block text-xs text-[#F8F7F4]/75">
+                وشەی نهێنی
+              </label>
+              <input
+                id="admin-password"
+                type="password"
+                dir="ltr"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="••••••••"
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left font-latin text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            {loginError && (
+              <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 text-xs text-[#FCA5A5]">
+                {loginError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={loggingIn}
+              className="flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2.5 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+            >
+              {loggingIn && <Loader2 className="h-4 w-4 animate-spin" />}
+              <span>چوونەژوورەوە</span>
+            </button>
+          </form>
+
+          <div className="mt-6 border-t border-white/10 pt-4 text-center">
+            <button
+              type="button"
+              onClick={onNavigateStorefront}
+              className="inline-flex items-center gap-1.5 text-xs text-[#F8F7F4]/60 hover:text-[#D4AF37]"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              <span>گەڕانەوە بۆ فرۆشگا</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#0A0A0B] text-[#F8F7F4]">
+      {/* Hidden input for quick row photo replacement */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => handleQuickImageFileChange(e.target.files?.[0])}
+      />
+
+      {/* Admin Header */}
+      <header className="sticky top-0 z-30 border-b border-[#D4AF37]/20 bg-[#0A0A0B]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-4">
+            <span className="font-luxury text-xl font-semibold text-[#F8F7F4]">
+              Mustafa <span className="text-[#D4AF37]">Admin</span>
+            </span>
+            <span dir="ltr" className="hidden text-xs text-[#F8F7F4]/50 sm:inline">
+              {session.user.email}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onNavigateStorefront}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-white/15 bg-[#131317] px-3.5 py-1.5 text-xs font-medium text-[#F8F7F4] hover:border-[#D4AF37] hover:text-[#D4AF37]"
+            >
+              <ArrowRight className="h-3.5 w-3.5" />
+              <span>بینینی فرۆشگا</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#DC2626]/40 bg-[#131317] px-3.5 py-1.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#DC2626]/15"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>چوونەدەرەوە</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        {/* KPI Summary Cards */}
+        <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+            <p className="text-xs text-[#F8F7F4]/60">کۆی کاڵاکان</p>
+            <p className="mt-2 font-tabular text-2xl font-bold text-[#F8F7F4]">
+              {formatNumber(kpis.total)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+            <p className="text-xs text-[#F8F7F4]/60">لە داشکاندندان</p>
+            <p className="mt-2 font-tabular text-2xl font-bold text-[#D4AF37]">
+              {formatNumber(kpis.discounted)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+            <p className="text-xs text-[#F8F7F4]/60">بێ وێنە</p>
+            <p className="mt-2 font-tabular text-2xl font-bold text-amber-400">
+              {formatNumber(kpis.missingImages)}
+            </p>
+          </div>
+
+          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+            <p className="text-xs text-[#F8F7F4]/60">کەمی کۆگا (≤ ٢)</p>
+            <p className="mt-2 font-tabular text-2xl font-bold text-[#FCA5A5]">
+              {formatNumber(kpis.lowStock)}
+            </p>
+          </div>
+
+          <div className="col-span-2 rounded-xl border border-[#D4AF37]/25 bg-[#131317] p-4 sm:col-span-1">
+            <p className="text-xs text-[#F8F7F4]/60">بەهای کۆگا</p>
+            <p dir="ltr" className="mt-2 font-tabular text-lg font-bold text-[#D4AF37] text-right">
+              {formatIQD(kpis.totalValue)}
+            </p>
+          </div>
+        </section>
+
+        {/* Store Branding Assets: Logo & Hero Banner */}
+        <section className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Store Logo Card */}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4AF37]/25 bg-[#131317] px-5 py-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="flex h-14 min-w-[128px] shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0A0A0B] px-3 py-2">
+                <StoreLogo cacheBust={logoCacheBust} size="sm" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-[#F8F7F4]">لۆگۆی فرۆشگا</h2>
+                <p className="mt-0.5 text-xs text-[#F8F7F4]/60">
+                  PNG / WebP (بە پاراستنی شەفافییەت) بۆ سەرەوە و خوارەوەی سایت
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
+              {uploadingLogo ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <ImageIcon className="h-4 w-4" />
+              )}
+              <span>{uploadingLogo ? 'خەریکی بارکردنە...' : 'بارکردن / گۆڕینی لۆگۆ'}</span>
+              <input
+                type="file"
+                accept="image/png,image/webp,image/jpeg,image/svg+xml"
+                className="hidden"
+                disabled={uploadingLogo}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleStoreLogoUpload(file);
+                  e.currentTarget.value = '';
+                }}
+              />
+            </label>
+          </div>
+
+          {/* Hero Banner Card */}
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4AF37]/25 bg-[#131317] px-5 py-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0B]">
+                <img
+                  key={heroCacheBust}
+                  src={
+                    heroPreviewFallback
+                      ? '/src/assets/images/hero_luxury_atelier_1796746357494.jpg'
+                      : getHeroBannerUrl(heroCacheBust)
+                  }
+                  alt="Hero Banner Preview"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroPreviewFallback(true)}
+                  className="h-full w-full object-cover"
+                />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-[#F8F7F4]">
+                  🖼️ گۆڕینی وێنەی سەرەکی (Hero Banner)
+                </h2>
+                <p className="mt-0.5 text-xs text-[#F8F7F4]/60">
+                  WebP · Max 1600px · Quality 0.85 بۆ سەرەوەی فرۆشگا
+                </p>
+              </div>
+            </div>
+
+            <label className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
+              {uploadingHero ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Camera className="h-4 w-4" />
+              )}
+              <span>{uploadingHero ? 'خەریکی بارکردنە...' : 'بارکردن / گۆڕینی وێنە'}</span>
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                disabled={uploadingHero}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleHeroBannerUpload(file);
+                  e.currentTarget.value = '';
+                }}
+              />
+            </label>
+          </div>
+        </section>
+
+        {/* Primary Section Tabs: Products vs Orders */}
+        <section className="mt-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveTab('products')}
+              className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
+                activeTab === 'products'
+                  ? 'bg-[#D4AF37] text-[#0A0A0B]'
+                  : 'border border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50'
+              }`}
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span>🛍️ کاڵاکان ({formatNumber(products.length)})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('orders');
+                fetchAllOrders();
+              }}
+              className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
+                activeTab === 'orders'
+                  ? 'bg-[#D4AF37] text-[#0A0A0B]'
+                  : 'border border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50'
+              }`}
+            >
+              <Package className="h-4 w-4" />
+              <span>📦 ئۆردەرەکان ({formatNumber(orders.length)})</span>
+              {newOrdersCount > 0 && (
+                <span
+                  className={`rounded px-1.5 py-0.5 font-tabular text-[11px] font-bold ${
+                    activeTab === 'orders'
+                      ? 'bg-[#0A0A0B] text-[#D4AF37]'
+                      : 'bg-[#D4AF37]/20 text-[#D4AF37]'
+                  }`}
+                >
+                  {newOrdersCount} نوێ
+                </span>
+              )}
+            </button>
+          </div>
+
+          {actionFeedback && (
+            <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
+              <Check className="h-4 w-4" />
+              <span>{actionFeedback}</span>
+            </div>
+          )}
+        </section>
+
+        {activeTab === 'products' ? (
+          <>
+            {/* Action Toolbar */}
+            <section className="mt-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingProduct(null);
+                    setIsFormOpen(true);
+                  }}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D]"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>زیادکردنی کاڵای نوێ</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsCsvOpen(true)}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#131317] px-5 py-2 text-sm font-medium text-[#F8F7F4] hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                >
+                  <FileSpreadsheet className="h-4 w-4 text-[#D4AF37]" />
+                  <span>📥 هاوتاکردن بە فایلی CSV</span>
+                </button>
+
+                <p className="text-xs leading-relaxed text-amber-300/90">
+                  تکایە فایلی CSV ڕاستەوخۆ لە سیستەمەکەوە باربکە بێ ئەوەی لە ئێکسلدا Saveـی بکەیتەوە تا بارکۆدەکان تێکنەچن
+                </p>
+              </div>
+            </section>
+
+            {/* Search & Filter Row */}
+            <section className="mt-6 space-y-3 rounded-xl border border-white/10 bg-[#131317] p-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                <div className="relative md:col-span-6">
+                  <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#F8F7F4]/45" />
+                  <input
+                    type="search"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="گەڕان بە ناو، کۆد، بارکۆد یان براند..."
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] py-2 pr-10 pl-3 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={categoryFilter}
+                    onChange={(e) => setCategoryFilter(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="all">هەموو بەشەکان</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.key} value={c.key}>
+                        {c.labelKu}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <select
+                    value={brandFilter}
+                    onChange={(e) => setBrandFilter(e.target.value)}
+                    className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    <option value="all">هەموو براندەکان</option>
+                    {brands.map((b) => (
+                      <option key={b} value={b}>
+                        {b}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {(
+                  [
+                    { key: 'all', label: 'هەمووی' },
+                    { key: 'discounts', label: 'داشکاندنەکان' },
+                    { key: 'missing_images', label: 'بێ وێنەکان' },
+                    { key: 'missing_sizes', label: 'بێ قیاسەکان' },
+                    { key: 'low_stock', label: 'کەمی کۆگا (≤ ٢)' },
+                  ] as const
+                ).map((tab) => (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    onClick={() => setQuickFilter(tab.key)}
+                    className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                      quickFilter === tab.key
+                        ? 'bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                        : 'border border-white/10 bg-[#0A0A0B] text-[#F8F7F4]/70 hover:text-[#F8F7F4]'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+
+                <span className="mr-auto font-tabular text-xs text-[#F8F7F4]/50">
+                  {filteredProducts.length} کاڵا
+                </span>
+              </div>
+            </section>
+
+            {/* Error / RLS Setup Guidance */}
+            {productsError && (
+              <div className="mt-6 rounded-xl border border-[#DC2626]/40 bg-[#131317] p-5">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#FCA5A5]" />
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-[#FCA5A5]">هەڵە لە پەیوەندی بە خشتەی products</p>
+                    <p dir="ltr" className="mt-1 font-mono text-xs text-[#F8F7F4]/70">
+                      {productsError}
+                    </p>
+                    <div className="mt-4 rounded-lg border border-white/10 bg-[#0A0A0B] p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs text-[#D4AF37]">Supabase SQL Policy Helper</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(SETUP_SQL_SNIPPET);
+                            setCopiedSql(true);
+                            setTimeout(() => setCopiedSql(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs text-[#F8F7F4]/70 hover:text-[#D4AF37]"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{copiedSql ? 'کۆپی کرا' : 'کۆپیکردنی SQL'}</span>
+                        </button>
+                      </div>
+                      <pre dir="ltr" className="overflow-x-auto font-mono text-[11px] text-[#F8F7F4]/75">
+                        {SETUP_SQL_SNIPPET}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Full Product Management Table */}
+            <section className="mt-6 overflow-hidden rounded-xl border border-white/10 bg-[#131317]">
+              {loadingProducts ? (
+                <div className="flex items-center justify-center py-16 text-[#D4AF37]">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="py-16 text-center">
+                  <p className="text-base font-medium text-[#F8F7F4]">هیچ کاڵایەک نییە</p>
+                  <p className="mt-1 text-xs text-[#F8F7F4]/55">
+                    کاڵای نوێ زیاد بکە یان فایلی POS CSV هاوردە بکە.
+                  </p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-right text-sm">
+                    <thead className="border-b border-white/10 bg-[#0A0A0B] text-xs text-[#F8F7F4]/65">
+                      <tr>
+                        <th className="px-4 py-3.5">وێنە</th>
+                        <th className="px-4 py-3.5">کاڵا و کۆد</th>
+                        <th className="px-4 py-3.5">بەش</th>
+                        <th className="px-4 py-3.5">براند</th>
+                        <th className="px-4 py-3.5">کۆگا</th>
+                        <th className="px-4 py-3.5">نرخ (IQD)</th>
+                        <th className="px-4 py-3.5">کردارە خێراکان</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {filteredProducts.map((product) => {
+                        const discounted = hasActiveDiscount(product);
+                        const pct = getDiscountPercent(product.price, product.discount_price);
+
+                        return (
+                          <tr key={product.id} className="transition-colors hover:bg-white/[0.025]">
+                            <td className="px-4 py-3">
+                              <div className="h-12 w-12 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0B]">
+                                <MonogramImage
+                                  src={product.image_url}
+                                  alt={product.name}
+                                  className="h-full w-full"
+                                />
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3 max-w-[260px]">
+                              <p dir="ltr" className="font-latin font-semibold text-[#F8F7F4] truncate text-left">
+                                {product.name}
+                              </p>
+                              <div className="mt-0.5 flex items-center gap-2 text-xs text-[#F8F7F4]/55">
+                                <span dir="ltr" className="font-tabular text-[#D4AF37]">
+                                  {product.code}
+                                </span>
+                                {!product.is_active && (
+                                  <span className="text-[#FCA5A5]">· ناچالاک</span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-4 py-3 text-xs text-[#F8F7F4]/80 whitespace-nowrap">
+                              {getCategoryLabel(product.category)}
+                            </td>
+
+                            <td dir="ltr" className="px-4 py-3 font-latin text-xs text-[#F8F7F4]/80 text-right">
+                              {product.brand}
+                            </td>
+
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span
+                                className={`font-tabular text-xs font-semibold ${
+                                  product.stock_qty <= 0
+                                    ? 'text-[#DC2626]'
+                                    : product.stock_qty <= 2
+                                    ? 'text-amber-400'
+                                    : 'text-emerald-400'
+                                }`}
+                              >
+                                {product.stock_qty}
+                              </span>
+                            </td>
+
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              {discounted ? (
+                                <div>
+                                  <span dir="ltr" className="block font-tabular text-xs text-[#F8F7F4]/45 line-through">
+                                    {formatIQD(product.price)}
+                                  </span>
+                                  <span dir="ltr" className="font-tabular text-xs font-bold text-[#D4AF37]">
+                                    {formatIQD(product.discount_price as number)} (-{pct}%)
+                                  </span>
+                                </div>
+                              ) : (
+                                <span dir="ltr" className="font-tabular text-xs font-medium text-[#F8F7F4]">
+                                  {formatIQD(product.price)}
+                                </span>
+                              )}
+                            </td>
+
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyProductLink(product.code)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  title="کۆپیکردنی لینکی کاڵا"
+                                >
+                                  <Link2 className="h-3.5 w-3.5" />
+                                  <span>🔗 لینک</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={uploadingRowId === product.id}
+                                  onClick={() => handleQuickImageClick(product)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  title="بارکردنی وێنە"
+                                >
+                                  {uploadingRowId === product.id ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : (
+                                    <Camera className="h-3.5 w-3.5" />
+                                  )}
+                                  <span>📷 وێنە</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setDiscountProduct(product)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  title="ڕێکخستنی داشکاندن"
+                                >
+                                  <Tag className="h-3.5 w-3.5" />
+                                  <span>🏷️ داشکاندن</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingProduct(product);
+                                    setIsFormOpen(true);
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  title="دەستکاری"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  <span>✏️ دەستکاری</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setDeletingProduct(product)}
+                                  className="inline-flex items-center gap-1 rounded-md border border-[#DC2626]/35 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#FCA5A5] hover:bg-[#DC2626]/15"
+                                  title="سڕینەوە"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>🗑️ سڕینەوە</span>
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            {/* Orders Search & Status Filter */}
+            <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#131317] p-4">
+              <div className="relative flex-1 min-w-[240px]">
+                <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#F8F7F4]/45" />
+                <input
+                  type="search"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="گەڕان بە ژمارەی ئۆردەر، ناوی کڕیار، مۆبایل یان شار..."
+                  className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] py-2 pr-10 pl-3 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  className="rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                >
+                  <option value="all">هەموو دۆخەکان</option>
+                  {ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+
+                <span className="font-tabular text-xs text-[#F8F7F4]/55">
+                  {filteredOrders.length} ئۆردەر
+                </span>
+              </div>
+            </section>
+
+            {/* Orders Error / SQL Helper */}
+            {ordersError && (
+              <div className="mt-6 rounded-xl border border-[#DC2626]/40 bg-[#131317] p-5">
+                <div className="flex items-start gap-3">
+                  <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-[#FCA5A5]" />
+                  <div className="flex-1">
+                    <p className="text-sm font-semibold text-[#FCA5A5]">هەڵە لە پەیوەندی بە خشتەی orders</p>
+                    <p dir="ltr" className="mt-1 font-mono text-xs text-[#F8F7F4]/70">
+                      {ordersError}
+                    </p>
+                    <div className="mt-4 rounded-lg border border-white/10 bg-[#0A0A0B] p-3">
+                      <div className="mb-2 flex items-center justify-between">
+                        <span className="text-xs text-[#D4AF37]">Supabase Orders & Products SQL Helper</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(SETUP_SQL_SNIPPET);
+                            setCopiedSql(true);
+                            setTimeout(() => setCopiedSql(false), 2000);
+                          }}
+                          className="inline-flex items-center gap-1 text-xs text-[#F8F7F4]/70 hover:text-[#D4AF37]"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          <span>{copiedSql ? 'کۆپی کرا' : 'کۆپیکردنی SQL'}</span>
+                        </button>
+                      </div>
+                      <pre dir="ltr" className="overflow-x-auto font-mono text-[11px] text-[#F8F7F4]/75">
+                        {SETUP_SQL_SNIPPET}
+                      </pre>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Orders List */}
+            <section className="mt-6 space-y-4">
+              {loadingOrders ? (
+                <div className="flex items-center justify-center rounded-xl border border-white/10 bg-[#131317] py-16 text-[#D4AF37]">
+                  <Loader2 className="h-6 w-6 animate-spin" />
+                </div>
+              ) : filteredOrders.length === 0 ? (
+                <div className="rounded-xl border border-white/10 bg-[#131317] py-16 text-center">
+                  <Package className="mx-auto h-9 w-9 text-[#D4AF37]/40" />
+                  <p className="mt-3 text-base font-medium text-[#F8F7F4]">هیچ ئۆردەرێک تۆمار نەکراوە</p>
+                  <p className="mt-1 text-xs text-[#F8F7F4]/55">
+                    کاتێک کڕیارەکان لە سەبەتەوە داواکاری دەنێرن، ڕاستەوخۆ لێرە دەردەکەون.
+                  </p>
+                </div>
+              ) : (
+                filteredOrders.map((order) => {
+                  const formattedDate = order.created_at
+                    ? new Date(order.created_at).toLocaleString('en-GB', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : '';
+
+                  const statusAccent =
+                    order.status === 'گەیشت'
+                      ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                      : order.status === 'نێردرا بۆ گەیاندن'
+                      ? 'border-sky-500/40 bg-sky-500/10 text-sky-300'
+                      : order.status === 'لە ئامادەکردندایە'
+                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                      : order.status === 'گەڕایەوە'
+                      ? 'border-[#DC2626]/40 bg-[#DC2626]/10 text-[#FCA5A5]'
+                      : 'border-[#D4AF37]/50 bg-[#D4AF37]/15 text-[#D4AF37]';
+
+                  return (
+                    <div
+                      key={order.id}
+                      className="rounded-xl border border-white/10 bg-[#131317] p-5 transition-colors hover:border-[#D4AF37]/30"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/10 pb-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-3">
+                            <span
+                              dir="ltr"
+                              className="rounded-md border border-[#D4AF37]/40 bg-[#0A0A0B] px-2.5 py-1 font-tabular text-xs font-bold text-[#D4AF37]"
+                            >
+                              {order.order_number}
+                            </span>
+                            <span className="text-sm font-bold text-[#F8F7F4]">
+                              {order.customer_name}
+                            </span>
+                            {formattedDate && (
+                              <span dir="ltr" className="font-tabular text-xs text-[#F8F7F4]/45">
+                                {formattedDate}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-4 text-xs text-[#F8F7F4]/70">
+                            <a
+                              href={`tel:${order.customer_phone}`}
+                              dir="ltr"
+                              className="inline-flex items-center gap-1.5 font-tabular text-[#F8F7F4]/85 hover:text-[#D4AF37]"
+                            >
+                              <Phone className="h-3.5 w-3.5 text-[#D4AF37]" />
+                              <span>{order.customer_phone}</span>
+                            </a>
+                            <span className="inline-flex items-center gap-1.5">
+                              <MapPin className="h-3.5 w-3.5 text-[#D4AF37]" />
+                              <span>
+                                {order.city} — {order.address}
+                              </span>
+                            </span>
+                          </div>
+
+                          {order.notes && (
+                            <p className="text-xs text-[#F8F7F4]/55">
+                              تێبینی: {order.notes}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                          <select
+                            aria-label="گۆڕینی دۆخی ئۆردەر"
+                            disabled={updatingOrderId === order.id}
+                            value={order.status}
+                            onChange={(e) =>
+                              handleOrderStatusChange(order.id, e.target.value as OrderStatus)
+                            }
+                            className={`rounded-lg border px-3 py-1.5 text-xs font-semibold focus:outline-none ${statusAccent}`}
+                          >
+                            {ORDER_STATUSES.map((s) => (
+                              <option key={s} value={s} className="bg-[#131317] text-[#F8F7F4]">
+                                {s}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeletingOrder(order)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#DC2626]/35 bg-[#0A0A0B] px-3 py-1.5 text-xs text-[#FCA5A5] hover:bg-[#DC2626]/15"
+                            title="سڕینەوەی ئۆردەر"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>سڕینەوە</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Order Items & Totals */}
+                      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+                        <div className="space-y-2 lg:col-span-8">
+                          {Array.isArray(order.items) &&
+                            order.items.map((item, idx) => (
+                              <div
+                                key={`${order.id}-${item.product_id}-${idx}`}
+                                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/5 bg-[#0A0A0B] px-3.5 py-2 text-xs"
+                              >
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span dir="ltr" className="font-latin font-medium text-[#F8F7F4]">
+                                    {item.name}
+                                  </span>
+                                  <span dir="ltr" className="font-tabular text-[#D4AF37]">
+                                    ({item.code})
+                                  </span>
+                                  {item.selected_size && (
+                                    <span
+                                      dir="ltr"
+                                      className="rounded border border-[#D4AF37]/30 px-1.5 py-0.5 font-tabular text-[11px] text-[#D4AF37]"
+                                    >
+                                      {item.selected_size}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div dir="ltr" className="flex items-center gap-3 font-tabular text-[#F8F7F4]/80">
+                                  <span>× {item.quantity}</span>
+                                  <span className="font-semibold text-[#F8F7F4]">
+                                    {formatIQD(item.line_total)}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                        </div>
+
+                        <div className="flex flex-col justify-center space-y-1.5 rounded-lg border border-[#D4AF37]/20 bg-[#0A0A0B] p-4 text-xs lg:col-span-4">
+                          <div className="flex items-center justify-between text-[#F8F7F4]/70">
+                            <span>نرخی کاڵاکان</span>
+                            <span dir="ltr" className="font-tabular">
+                              {formatIQD(order.subtotal)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[#F8F7F4]/70">
+                            <span>گەیاندن ({order.city})</span>
+                            <span dir="ltr" className="font-tabular">
+                              {formatIQD(order.delivery_fee)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-white/10 pt-2 text-sm font-bold text-[#D4AF37]">
+                            <span>کۆی گشتی</span>
+                            <span dir="ltr" className="font-tabular">
+                              {formatIQD(order.total)}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </section>
+          </>
+        )}
+      </main>
+
+      {/* Modals */}
+      <ProductFormModal
+        isOpen={isFormOpen}
+        editingProduct={editingProduct}
+        availableBrands={mergedAvailableBrands}
+        onClose={() => {
+          setIsFormOpen(false);
+          setEditingProduct(null);
+        }}
+        onSaved={() => {
+          fetchAllProducts();
+          showToast('گۆڕانکارییەکان پاشەکەوت کران');
+        }}
+      />
+
+      <QuickDiscountModal
+        product={discountProduct}
+        onClose={() => setDiscountProduct(null)}
+        onSaved={() => {
+          fetchAllProducts();
+          showToast('داشکاندن نوێکرایەوە');
+        }}
+      />
+
+      <CsvImportModal
+        isOpen={isCsvOpen}
+        existingCodes={existingCodes}
+        onClose={() => setIsCsvOpen(false)}
+        onImported={() => {
+          fetchAllProducts();
+          showToast('فایلی CSV هاوتاکرا');
+        }}
+      />
+
+      {/* Delete Product Confirmation Modal */}
+      {deletingProduct && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[#DC2626]/40 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
+            <h3 className="text-base font-bold text-[#FCA5A5]">دڵنیایت لە سڕینەوەی ئەم کاڵایە؟</h3>
+            <p dir="ltr" className="mt-2 font-latin text-sm text-[#F8F7F4]/80 text-left">
+              {deletingProduct.name} ({deletingProduct.code})
+            </p>
+            <p className="mt-2 text-xs text-[#F8F7F4]/55">
+              ئەم کردارە ناگەڕێتەوە و وێنەکەشی لە کۆگای وێنەکان دەسڕدرێتەوە.
+            </p>
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={() => setDeletingProduct(null)}
+                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#F8F7F4]/80"
+              >
+                پاشگەزبوونەوە
+              </button>
+              <button
+                type="button"
+                disabled={deletingBusy}
+                onClick={confirmDeleteProduct}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-semibold text-[#F8F7F4] hover:bg-[#B91C1C]"
+              >
+                {deletingBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>بەڵێ، بیسڕەوە</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Order Confirmation Modal */}
+      {deletingOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[#DC2626]/40 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
+            <h3 className="text-base font-bold text-[#FCA5A5]">دڵنیایت لە سڕینەوەی ئەم ئۆردەرە؟</h3>
+            <p dir="ltr" className="mt-2 font-tabular text-sm text-[#F8F7F4]/80 text-left">
+              {deletingOrder.order_number} — {deletingOrder.customer_name}
+            </p>
+            <p className="mt-2 text-xs text-[#F8F7F4]/55">
+              ئەم کردارە ناگەڕێتەوە و زانیاری ئۆردەرەکە لە بنکەی زانیاری دەسڕدرێتەوە.
+            </p>
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={deletingOrderBusy}
+                onClick={() => setDeletingOrder(null)}
+                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#F8F7F4]/80"
+              >
+                پاشگەزبوونەوە
+              </button>
+              <button
+                type="button"
+                disabled={deletingOrderBusy}
+                onClick={confirmDeleteOrder}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-semibold text-[#F8F7F4] hover:bg-[#B91C1C]"
+              >
+                {deletingOrderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>بەڵێ، بیسڕەوە</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
