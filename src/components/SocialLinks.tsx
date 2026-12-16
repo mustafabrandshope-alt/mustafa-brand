@@ -18,24 +18,36 @@ export function InstagramIcon({ className = 'h-4 w-4' }: { className?: string })
   );
 }
 
-export function InstagramButton({ label = 'ئینستاگرام' }: { label?: string }) {
+export function InstagramButton({
+  label = 'ئینستاگرام',
+  href,
+  compact = false,
+  inverse = false,
+}: {
+  label?: string;
+  href?: string;
+  compact?: boolean;
+  inverse?: boolean;
+}) {
   return (
     <a
-      href={STORE_CONFIG.INSTAGRAM_URL}
+      href={href || STORE_CONFIG.INSTAGRAM_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className="group relative inline-flex min-h-[40px] items-center gap-2 overflow-hidden rounded-lg border border-white/15 bg-[#131317] px-4 py-2 text-xs font-medium text-[#F8F7F4] transition-all hover:border-[#D4AF37] whitespace-nowrap shrink-0"
+      aria-label={label}
+      title={label}
+      className={
+        inverse
+          ? `group inline-flex items-center justify-center gap-2 rounded-full border border-white/20 bg-white/5 text-xs font-medium text-white transition-colors hover:border-white hover:bg-white/10 whitespace-nowrap shrink-0 ${
+              compact ? 'h-9 w-9' : 'min-h-[38px] px-4 py-2'
+            }`
+          : `group inline-flex items-center justify-center gap-2 rounded-full border border-[#E4E4E7] bg-white text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-white dark:hover:border-[#A1A1AA] whitespace-nowrap shrink-0 ${
+              compact ? 'h-9 w-9' : 'min-h-[38px] px-4 py-2'
+            }`
+      }
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-200 group-hover:opacity-15"
-        style={{
-          background:
-            'linear-gradient(135deg, #f58529 0%, #dd2a7b 45%, #8134af 75%, #515bd4 100%)',
-        }}
-      />
-      <InstagramIcon className="relative z-10 h-4 w-4 text-[#D4AF37] transition-transform duration-200 group-hover:scale-110" />
-      <span className="relative z-10">{label}</span>
+      <InstagramIcon className="h-4 w-4 transition-transform duration-200 group-hover:scale-110" />
+      {!compact && <span>{label}</span>}
     </a>
   );
 }

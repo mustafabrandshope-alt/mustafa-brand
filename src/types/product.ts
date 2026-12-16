@@ -1,10 +1,13 @@
 export type CategoryKey = 'perfume' | 'clothes' | 'shoes' | 'watch' | 'cosmetic';
+export type PerfumeGender = 'men' | 'women' | 'unisex';
 
 export interface PerfumeSpecs {
   top_notes?: string;
   heart_notes?: string;
   base_notes?: string;
   season?: string;
+  gender?: PerfumeGender | string;
+  volume_ml?: string;
 }
 
 export interface ApparelSpecs {
@@ -95,25 +98,38 @@ export interface OrderRecord {
 
 export interface CityDeliveryOption {
   name: string;
+  nameAr: string;
+  nameEn: string;
   fee: number;
 }
 
 export const CITY_DELIVERY_OPTIONS: CityDeliveryOption[] = [
-  { name: 'هەولێر', fee: 3000 },
-  { name: 'سلێمانی', fee: 5000 },
-  { name: 'دهۆک', fee: 5000 },
-  { name: 'کەرکووک', fee: 5000 },
-  { name: 'هەڵەبجە', fee: 5000 },
-  { name: 'شارەکانی تری عێراق', fee: 5000 },
+  { name: 'هەولێر', nameAr: 'أربيل', nameEn: 'Erbil', fee: 3000 },
+  { name: 'سلێمانی', nameAr: 'السليمانية', nameEn: 'Sulaymaniyah', fee: 5000 },
+  { name: 'دهۆک', nameAr: 'دهوك', nameEn: 'Duhok', fee: 5000 },
+  { name: 'کەرکووک', nameAr: 'كركوك', nameEn: 'Kirkuk', fee: 5000 },
+  { name: 'هەڵەبجە', nameAr: 'حلبجة', nameEn: 'Halabja', fee: 5000 },
+  { name: 'شارەکانی تری عێراق', nameAr: 'مدن العراق الأخرى', nameEn: 'Other Iraqi Cities', fee: 5000 },
 ];
 
-export const CATEGORIES: { key: CategoryKey; labelKu: string; labelEn: string }[] = [
-  { key: 'perfume', labelKu: 'بۆن', labelEn: 'Perfumes' },
-  { key: 'clothes', labelKu: 'جلوبەرگ', labelEn: 'Menswear' },
-  { key: 'shoes', labelKu: 'پێڵاو', labelEn: 'Footwear' },
-  { key: 'watch', labelKu: 'کاتژمێر', labelEn: 'Timepieces' },
-  { key: 'cosmetic', labelKu: 'جوانکاری', labelEn: 'Grooming' },
+export const CATEGORIES: { key: CategoryKey; labelKu: string; labelAr: string; labelEn: string }[] = [
+  { key: 'clothes', labelKu: 'جلوبەرگ', labelAr: 'الأزياء', labelEn: 'Clothes' },
+  { key: 'shoes', labelKu: 'پێڵاو', labelAr: 'الأحذية', labelEn: 'Shoes' },
+  { key: 'perfume', labelKu: 'بۆن', labelAr: 'العطور', labelEn: 'Perfumes' },
+  { key: 'watch', labelKu: 'کاتژمێر', labelAr: 'الساعات', labelEn: 'Watches' },
+  { key: 'cosmetic', labelKu: 'جوانکاری', labelAr: 'التجميل', labelEn: 'Cosmetics' },
 ];
+
+export const PERFUME_VOLUME_OPTIONS = [
+  '30ml',
+  '50ml',
+  '75ml',
+  '90ml',
+  '100ml',
+  '125ml',
+  '150ml',
+  '200ml',
+] as const;
 
 export const LUXURY_BRANDS = [
   'Burberry',
@@ -127,3 +143,38 @@ export const LUXURY_BRANDS = [
   'Paul & Shark',
   'Lacoste',
 ] as const;
+
+export type SeasonalEffectMode = 'auto' | 'winter' | 'spring' | 'summer' | 'autumn' | 'off';
+
+export interface HeroSlideSetting {
+  caption?: string;
+  link_category?: 'none' | 'all' | 'offers' | CategoryKey;
+  disabled?: boolean;
+}
+
+export interface StoreSettingsData {
+  default_theme?: 'light' | 'dark';
+  products_per_page?: 4 | 8 | 12 | 16;
+  show_offers_banner?: boolean;
+  show_categories_section?: boolean;
+  show_new_arrivals?: boolean;
+  seasonal_effect?: SeasonalEffectMode;
+  hero_slides?: {
+    1?: HeroSlideSetting;
+    2?: HeroSlideSetting;
+    3?: HeroSlideSetting;
+  };
+  cat_images?: Partial<Record<CategoryKey, string>>;
+  whatsapp_number?: string;
+  instagram_url?: string;
+  maps_url?: string;
+  working_hours?: string;
+  delivery_fees?: Record<string, number>;
+  logo_updated_at?: number;
+  hero_updated_at?: {
+    1?: number;
+    2?: number;
+    3?: number;
+  };
+}
+

@@ -3,12 +3,21 @@ import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check } from 'luci
 import {
   getDiscountPercent,
   normalizeCategory,
+  normalizePerfumeVolume,
   parseSizesList,
   sortSizesList,
 } from '../../lib/format';
 import { uploadProductImage } from '../../lib/imageUpload';
 import { STORE_CONFIG, supabase } from '../../lib/supabase';
-import { CATEGORIES, CategoryKey, LUXURY_BRANDS, Product, ProductSpecs } from '../../types/product';
+import {
+  CATEGORIES,
+  CategoryKey,
+  LUXURY_BRANDS,
+  PERFUME_VOLUME_OPTIONS,
+  PerfumeGender,
+  Product,
+  ProductSpecs,
+} from '../../types/product';
 
 const SHOE_SIZE_PRESETS_KEY = 'mustafa_brand_shoe_size_presets_v1';
 const CLOTHES_SIZE_PRESETS_KEY = 'mustafa_brand_clothes_size_presets_v1';
@@ -65,6 +74,8 @@ export function ProductFormModal({
   const [isActive, setIsActive] = useState(true);
 
   // Category-specific dynamic specs
+  const [perfumeGender, setPerfumeGender] = useState<'' | PerfumeGender>('');
+  const [volumeMl, setVolumeMl] = useState('');
   const [topNotes, setTopNotes] = useState('');
   const [heartNotes, setHeartNotes] = useState('');
   const [baseNotes, setBaseNotes] = useState('');
@@ -214,6 +225,11 @@ export function ProductFormModal({
       setIsActive(editingProduct.is_active ?? true);
 
       const s = editingProduct.specs || {};
+      const g = (s.gender || '').trim().toLowerCase();
+      setPerfumeGender(
+        g === 'men' || g === 'women' || g === 'unisex' ? (g as PerfumeGender) : ''
+      );
+      setVolumeMl(s.volume_ml ? normalizePerfumeVolume(s.volume_ml) : '');
       setTopNotes(s.top_notes || '');
       setHeartNotes(s.heart_notes || '');
       setBaseNotes(s.base_notes || '');
@@ -239,12 +255,14 @@ export function ProductFormModal({
       setPrice('');
       setDiscountPrice('');
       setDiscountPercent('');
-      setQualityNote('100% Original');
+      setQualityNote('');
       setDescription('');
       setImageUrl('');
       setImageUrl2('');
       setIsActive(true);
 
+      setPerfumeGender('');
+      setVolumeMl('');
       setTopNotes('');
       setHeartNotes('');
       setBaseNotes('');
@@ -330,6 +348,9 @@ export function ProductFormModal({
     const obj: ProductSpecs = {};
 
     if (category === 'perfume') {
+      if (perfumeGender) obj.gender = perfumeGender;
+      const normVol = normalizePerfumeVolume(volumeMl);
+      if (normVol) obj.volume_ml = normVol;
       if (topNotes.trim()) obj.top_notes = topNotes.trim();
       if (heartNotes.trim()) obj.heart_notes = heartNotes.trim();
       if (baseNotes.trim()) obj.base_notes = baseNotes.trim();
@@ -701,55 +722,124 @@ export function ProductFormModal({
             </div>
 
             {category === 'perfume' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                    نۆتی سەرەتا (Top Notes)
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={topNotes}
-                    onChange={(e) => setTopNotes(e.target.value)}
-                    placeholder="Bergamot, Sea Notes"
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  />
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-medium text-[#F8F7F4]/75">
+                      ڕەگەز (Gender)
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { key: 'men', label: 'پیاوان / Men' },
+                          { key: 'women', label: 'ئافرەتان / Women' },
+                          { key: 'unisex', label: 'هەردوولا / Unisex' },
+                        ] as const
+                      ).map((g) => (
+                        <button
+                          key={g.key}
+                          type="button"
+                          onClick={() =>
+                            setPerfumeGender((prev) => (prev === g.key ? '' : g.key))
+                          }
+                          className={`min-h-[36px] rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                            perfumeGender === g.key
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/50'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[11px] font-medium text-[#F8F7F4]/75">
+                      قەبارە بە میللیلیتر (Volume ml)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {PERFUME_VOLUME_OPTIONS.map((vol) => {
+                        const isSelected =
+                          normalizePerfumeVolume(volumeMl).toLowerCase() === vol.toLowerCase();
+                        return (
+                          <button
+                            key={vol}
+                            type="button"
+                            dir="ltr"
+                            onClick={() => setVolumeMl((prev) => (prev === vol ? '' : vol))}
+                            className={`min-h-[32px] rounded-lg border px-2.5 py-1 font-tabular text-xs font-semibold transition-colors ${
+                              isSelected
+                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
+                                : 'border-white/15 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/50'
+                            }`}
+                          >
+                            {vol}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={volumeMl}
+                      onChange={(e) => setVolumeMl(e.target.value)}
+                      placeholder="Custom ml (e.g. 60ml)"
+                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                    نۆتی ناوەڕاست (Heart Notes)
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={heartNotes}
-                    onChange={(e) => setHeartNotes(e.target.value)}
-                    placeholder="Rosemary, Sage, Geranium"
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                    نۆتی بنچینە (Base Notes)
-                  </label>
-                  <input
-                    type="text"
-                    dir="ltr"
-                    value={baseNotes}
-                    onChange={(e) => setBaseNotes(e.target.value)}
-                    placeholder="Incense, Patchouli, Amber"
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">وەرز (Season)</label>
-                  <input
-                    type="text"
-                    value={season}
-                    onChange={(e) => setSeason(e.target.value)}
-                    placeholder="زستانە / هاوینە / گشتی"
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  />
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      نۆتی سەرەتا (Top Notes)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={topNotes}
+                      onChange={(e) => setTopNotes(e.target.value)}
+                      placeholder="Bergamot, Sea Notes"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      نۆتی ناوەڕاست (Heart Notes)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={heartNotes}
+                      onChange={(e) => setHeartNotes(e.target.value)}
+                      placeholder="Rosemary, Sage, Geranium"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      نۆتی بنچینە (Base Notes)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={baseNotes}
+                      onChange={(e) => setBaseNotes(e.target.value)}
+                      placeholder="Incense, Patchouli, Amber"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">وەرز (Season)</label>
+                    <input
+                      type="text"
+                      value={season}
+                      onChange={(e) => setSeason(e.target.value)}
+                      placeholder="زستانە / هاوینە / گشتی"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             )}

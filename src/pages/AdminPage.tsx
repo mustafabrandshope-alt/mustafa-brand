@@ -3,6 +3,7 @@ import { Session } from '@supabase/supabase-js';
 import {
   Plus,
   FileSpreadsheet,
+  Download,
   Search,
   LogOut,
   ArrowRight,
@@ -15,14 +16,18 @@ import {
   AlertCircle,
   Check,
   Copy,
-  Image as ImageIcon,
   Link2,
   Package,
   ShoppingBag,
   Phone,
   MapPin,
+  Palette,
+  Eye,
+  EyeOff,
+  Minus,
 } from 'lucide-react';
 import {
+  CATEGORY_SHOWCASE_IMAGES,
   formatIQD,
   formatNumber,
   getCategoryLabel,
@@ -32,31 +37,44 @@ import {
   parseSizesList,
 } from '../lib/format';
 import {
+  removeBrandAsset,
   removeProductImageIfOwned,
-  uploadHeroBanner,
+  uploadCategoryImage,
+  uploadHeroSlide,
   uploadProductImage,
   uploadStoreLogo,
 } from '../lib/imageUpload';
-import { getHeroBannerUrl, getProductShareUrl, STORE_CONFIG, supabase } from '../lib/supabase';
+import {
+  DEFAULT_STORE_SETTINGS,
+  fetchStoreSettings,
+  saveStoreSettings,
+} from '../lib/storeSettings';
+import {
+  getProductShareUrl,
+  STORE_CONFIG,
+  supabase,
+} from '../lib/supabase';
 import {
   CATEGORIES,
+  CategoryKey,
   LUXURY_BRANDS,
   ORDER_STATUSES,
   OrderRecord,
   OrderStatus,
   Product,
+  StoreSettingsData,
 } from '../types/product';
 import { MonogramImage } from '../components/MonogramImage';
-import { StoreLogo } from '../components/StoreLogo';
 import { ProductFormModal } from '../components/admin/ProductFormModal';
 import { QuickDiscountModal } from '../components/admin/QuickDiscountModal';
 import { CsvImportModal } from '../components/admin/CsvImportModal';
+import { StoreSettingsTab } from '../components/admin/StoreSettingsTab';
 
 interface AdminPageProps {
   onNavigateStorefront: () => void;
 }
 
-type AdminTab = 'products' | 'orders';
+type AdminTab = 'products' | 'orders' | 'settings';
 type AdminQuickFilter =
   | 'all'
   | 'discounts'
@@ -105,6 +123,24 @@ CREATE POLICY "Public can submit orders" ON public.orders
   FOR INSERT TO anon, authenticated WITH CHECK (true);
 
 CREATE POLICY "Authenticated admins manage orders" ON public.orders
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);
+
+-- Store Settings table (Singleton row id = 1 for live customization)
+CREATE TABLE IF NOT EXISTS public.store_settings (
+  id integer PRIMARY KEY DEFAULT 1,
+  data jsonb NOT NULL DEFAULT '{}'::jsonb,
+  updated_at timestamptz DEFAULT now()
+);
+
+GRANT SELECT ON public.store_settings TO anon, authenticated;
+GRANT INSERT, UPDATE ON public.store_settings TO authenticated;
+
+ALTER TABLE public.store_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "Public can read store settings" ON public.store_settings
+  FOR SELECT TO anon, authenticated USING (true);
+
+CREATE POLICY "Authenticated admins manage store settings" ON public.store_settings
   FOR ALL TO authenticated USING (true) WITH CHECK (true);`;
 
 export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
@@ -153,12 +189,35 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   const targetUploadProductRef = useRef<Product | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
-  // Store Logo & Hero Banner Upload
+  // Store Settings, Logo, Hero Slides & Category Photos
+  const [storeSettings, setStoreSettings] = useState<StoreSettingsData>(DEFAULT_STORE_SETTINGS);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
   const [logoCacheBust, setLogoCacheBust] = useState<number>(() => Date.now());
   const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [heroCacheBust, setHeroCacheBust] = useState<number>(() => Date.now());
-  const [heroPreviewFallback, setHeroPreviewFallback] = useState(false);
-  const [uploadingHero, setUploadingHero] = useState(false);
+  const [heroSlideCacheBusts, setHeroSlideCacheBusts] = useState<Record<1 | 2 | 3, number>>(() => {
+    const now = Date.now();
+    return { 1: now, 2: now, 3: now };
+  });
+  const [heroSlideFallbacks, setHeroSlideFallbacks] = useState<Record<1 | 2 | 3, boolean>>({
+    1: false,
+    2: false,
+    3: false,
+  });
+  const [uploadingSlide, setUploadingSlide] = useState<1 | 2 | 3 | null>(null);
+  const [uploadingCategory, setUploadingCategory] = useState<CategoryKey | null>(null);
+
+  // Bulk Selection, Inline Stock & Bulk Actions
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
+  const [bulkDiscountPct, setBulkDiscountPct] = useState<string>('15');
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmBulkDeleteOpen, setConfirmBulkDeleteOpen] = useState(false);
+  const [updatingStockId, setUpdatingStockId] = useState<string | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dir = 'rtl';
+    document.documentElement.lang = 'ckb';
+  }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -223,10 +282,26 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
+  const loadStoreSettings = async () => {
+    const loaded = await fetchStoreSettings();
+    setStoreSettings(loaded);
+    if (loaded.logo_updated_at) {
+      setLogoCacheBust(loaded.logo_updated_at);
+    }
+    if (loaded.hero_updated_at) {
+      setHeroSlideCacheBusts((prev) => ({
+        1: loaded.hero_updated_at?.[1] || prev[1],
+        2: loaded.hero_updated_at?.[2] || prev[2],
+        3: loaded.hero_updated_at?.[3] || prev[3],
+      }));
+    }
+  };
+
   useEffect(() => {
     if (session) {
       fetchAllProducts();
       fetchAllOrders();
+      loadStoreSettings();
     }
   }, [session]);
 
@@ -289,42 +364,342 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
+  const handleSaveStoreSettings = async (overrideSettings?: StoreSettingsData) => {
+    const payload = overrideSettings || storeSettings;
+    setSavingSettings(true);
+    setSettingsError(null);
+    try {
+      await saveStoreSettings(payload);
+      showToast('هەموو ڕێکخستنەکان بە سەرکەوتوویی پاشەکەوت کران');
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === 'object' && 'message' in err
+          ? String((err as { message: unknown }).message)
+          : 'هەڵە لە پاشەکەوتکردنی ڕێکخستنەکان';
+      setSettingsError(msg);
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const handleStoreLogoUpload = async (file?: File) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setProductsError('تکایە تەنها فایلی وێنە (PNG یان WebP) هەڵبژێرە.');
+      setSettingsError('تکایە تەنها فایلی وێنە (PNG یان WebP) هەڵبژێرە.');
       return;
     }
     setUploadingLogo(true);
-    setProductsError(null);
+    setSettingsError(null);
     try {
       await uploadStoreLogo(file);
-      setLogoCacheBust(Date.now());
+      const now = Date.now();
+      setLogoCacheBust(now);
+      const nextSettings: StoreSettingsData = { ...storeSettings, logo_updated_at: now };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings).catch(() => undefined);
       showToast('لۆگۆی فرۆشگا بە سەرکەوتوویی نوێکرایەوە');
     } catch (err: unknown) {
-      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی لۆگۆ');
+      setSettingsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی لۆگۆ');
     } finally {
       setUploadingLogo(false);
     }
   };
 
-  const handleHeroBannerUpload = async (file?: File) => {
+  const handleHeroSlideUpload = async (slideIndex: 1 | 2 | 3, file?: File) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setProductsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      setSettingsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
       return;
     }
-    setUploadingHero(true);
-    setProductsError(null);
+    setUploadingSlide(slideIndex);
+    setSettingsError(null);
     try {
-      await uploadHeroBanner(file);
-      setHeroPreviewFallback(false);
-      setHeroCacheBust(Date.now());
-      showToast('وێنەی سەرەکی بە سەرکەوتوویی نوێکرایەوە');
+      await uploadHeroSlide(file, slideIndex);
+      const now = Date.now();
+      setHeroSlideFallbacks((prev) => ({ ...prev, [slideIndex]: false }));
+      setHeroSlideCacheBusts((prev) => ({ ...prev, [slideIndex]: now }));
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        hero_updated_at: {
+          ...(storeSettings.hero_updated_at || {}),
+          [slideIndex]: now,
+        },
+      };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings).catch(() => undefined);
+      showToast(`سلایدی ${slideIndex} بە سەرکەوتوویی نوێکرایەوە`);
     } catch (err: unknown) {
-      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنەی سەرەکی');
+      setSettingsError(err instanceof Error ? err.message : `هەڵە لە بارکردنی سلایدی ${slideIndex}`);
     } finally {
-      setUploadingHero(false);
+      setUploadingSlide(null);
+    }
+  };
+
+  const handleResetHeroSlide = async (slideIndex: 1 | 2 | 3) => {
+    setUploadingSlide(slideIndex);
+    setSettingsError(null);
+    try {
+      await removeBrandAsset(STORE_CONFIG.HERO_SLIDE_PATHS[slideIndex]).catch(() => undefined);
+      setHeroSlideFallbacks((prev) => ({ ...prev, [slideIndex]: true }));
+      const nextHeroUpdatedAt = { ...(storeSettings.hero_updated_at || {}) };
+      delete nextHeroUpdatedAt[slideIndex];
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        hero_updated_at: nextHeroUpdatedAt,
+      };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings).catch(() => undefined);
+      showToast(`سلایدی ${slideIndex} گەڕێندرایەوە بۆ بنەڕەتی`);
+    } catch (err: unknown) {
+      setSettingsError(err instanceof Error ? err.message : `هەڵە لە ڕێسێتکردنی سلایدی ${slideIndex}`);
+    } finally {
+      setUploadingSlide(null);
+    }
+  };
+
+  const handleUploadCategoryImage = async (category: CategoryKey, file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setSettingsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      return;
+    }
+    setUploadingCategory(category);
+    setSettingsError(null);
+    try {
+      const publicUrl = await uploadCategoryImage(file, category);
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        cat_images: {
+          ...(storeSettings.cat_images || {}),
+          [category]: publicUrl,
+        },
+      };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings).catch(() => undefined);
+      showToast('وێنەی بەش بە سەرکەوتوویی نوێکرایەوە');
+    } catch (err: unknown) {
+      setSettingsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنەی بەش');
+    } finally {
+      setUploadingCategory(null);
+    }
+  };
+
+  const handleResetCategoryImage = async (category: CategoryKey) => {
+    setUploadingCategory(category);
+    setSettingsError(null);
+    try {
+      await removeBrandAsset(STORE_CONFIG.CATEGORY_IMAGE_PATHS[category]).catch(() => undefined);
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        cat_images: {
+          ...(storeSettings.cat_images || {}),
+          [category]: CATEGORY_SHOWCASE_IMAGES[category],
+        },
+      };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings).catch(() => undefined);
+      showToast('وێنەی بەش گەڕێندرایەوە بۆ بنەڕەتی');
+    } catch (err: unknown) {
+      setSettingsError(err instanceof Error ? err.message : 'هەڵە لە گەڕاندنەوەی وێنەی بەش');
+    } finally {
+      setUploadingCategory(null);
+    }
+  };
+
+  const handleInlineStockAdjust = async (product: Product, delta: number) => {
+    const prevQty = product.stock_qty;
+    const nextQty = Math.max(0, prevQty + delta);
+    if (nextQty === prevQty) return;
+
+    setUpdatingStockId(product.id);
+    setProducts((prev) =>
+      prev.map((p) => (p.id === product.id ? { ...p, stock_qty: nextQty } : p))
+    );
+
+    try {
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .update({ stock_qty: nextQty })
+        .eq('id', product.id);
+      if (error) throw error;
+    } catch (err: unknown) {
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, stock_qty: prevQty } : p))
+      );
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە نوێکردنەوەی ژمارەی کۆگا');
+    } finally {
+      setUpdatingStockId(null);
+    }
+  };
+
+  const handleExportCsvBackup = () => {
+    const headers = [
+      'id',
+      'name',
+      'code',
+      'barcode',
+      'category',
+      'brand',
+      'stock_qty',
+      'price',
+      'discount_price',
+      'quality_note',
+      'description',
+      'image_url',
+      'image_url_2',
+      'specs',
+      'is_active',
+    ];
+
+    const escapeCell = (val: unknown): string => {
+      const str =
+        val === null || val === undefined
+          ? ''
+          : typeof val === 'object'
+          ? JSON.stringify(val)
+          : String(val);
+      if (/[",\n\r]/.test(str)) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const rows = products.map((p) =>
+      [
+        p.id,
+        p.name,
+        p.code,
+        p.barcode || '',
+        p.category,
+        p.brand,
+        p.stock_qty,
+        p.price,
+        p.discount_price ?? '',
+        p.quality_note || '',
+        p.description || '',
+        p.image_url || '',
+        p.image_url_2 || '',
+        p.specs ? JSON.stringify(p.specs) : '',
+        p.is_active ? 'true' : 'false',
+      ]
+        .map(escapeCell)
+        .join(',')
+    );
+
+    const csvContent = `\uFEFF${headers.join(',')}\n${rows.join('\n')}`;
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `mustafa-brand-backup-${dateSlug}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    showToast(`باکئەپی ${formatNumber(products.length)} کاڵا داگیرا`);
+  };
+
+  const toggleProductSelection = (id: string) => {
+    setSelectedProductIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleBulkSetActive = async (activeState: boolean) => {
+    if (selectedProductIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .update({ is_active: activeState })
+        .in('id', selectedProductIds);
+      if (error) throw error;
+
+      const selectedSet = new Set(selectedProductIds);
+      setProducts((prev) =>
+        prev.map((p) => (selectedSet.has(p.id) ? { ...p, is_active: activeState } : p))
+      );
+      showToast(
+        activeState
+          ? `${formatNumber(selectedProductIds.length)} کاڵا چالاک کران`
+          : `${formatNumber(selectedProductIds.length)} کاڵا شاردراونەوە`
+      );
+      setSelectedProductIds([]);
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە جێبەجێکردنی گۆڕانکاری بە کۆمەڵ');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleBulkApplyDiscount = async (pctValue: number) => {
+    if (selectedProductIds.length === 0) return;
+    const pct = Math.min(90, Math.max(0, Math.round(pctValue)));
+    setBulkBusy(true);
+    try {
+      const selectedItems = products.filter((p) => selectedProductIds.includes(p.id));
+      const updates = selectedItems.map((p) => {
+        const nextDiscountPrice =
+          pct <= 0 ? null : Math.max(0, Math.round(p.price * (1 - pct / 100)));
+        return { id: p.id, nextDiscountPrice };
+      });
+
+      await Promise.all(
+        updates.map(async (u) => {
+          const { error } = await supabase
+            .from(STORE_CONFIG.PRODUCTS_TABLE)
+            .update({ discount_price: u.nextDiscountPrice })
+            .eq('id', u.id);
+          if (error) throw error;
+        })
+      );
+
+      const mapById = new Map(updates.map((u) => [u.id, u.nextDiscountPrice]));
+      setProducts((prev) =>
+        prev.map((p) =>
+          mapById.has(p.id) ? { ...p, discount_price: mapById.get(p.id) ?? null } : p
+        )
+      );
+      showToast(
+        pct <= 0
+          ? `داشکاندن لەسەر ${formatNumber(updates.length)} کاڵا لابرا`
+          : `داشکاندنی ${pct}% بۆ ${formatNumber(updates.length)} کاڵا دانرا`
+      );
+      setSelectedProductIds([]);
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە دانانی داشکاندنی بە کۆمەڵ');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const confirmBulkDeleteProducts = async () => {
+    if (selectedProductIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const targets = products.filter((p) => selectedProductIds.includes(p.id));
+      await Promise.all(
+        targets.flatMap((t) => [
+          removeProductImageIfOwned(t.image_url).catch(() => undefined),
+          removeProductImageIfOwned(t.image_url_2).catch(() => undefined),
+        ])
+      );
+
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .delete()
+        .in('id', selectedProductIds);
+      if (error) throw error;
+
+      const removedSet = new Set(selectedProductIds);
+      setProducts((prev) => prev.filter((p) => !removedSet.has(p.id)));
+      showToast(`${formatNumber(targets.length)} کاڵا بە سەرکەوتوویی سڕانەوە`);
+      setSelectedProductIds([]);
+      setConfirmBulkDeleteOpen(false);
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە سڕینەوەی بە کۆمەڵ');
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -495,7 +870,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
   if (authLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] text-[#D4AF37]">
+      <div dir="rtl" className="dark flex min-h-screen items-center justify-center bg-[#0A0A0B] text-[#D4AF37]">
         <Loader2 className="h-8 w-8 animate-spin" />
       </div>
     );
@@ -504,7 +879,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   // Auth Gate
   if (!session) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#0A0A0B] px-4 py-12 text-[#F8F7F4]">
+      <div dir="rtl" className="dark flex min-h-screen items-center justify-center bg-[#0A0A0B] px-4 py-12 text-[#F8F7F4]">
         <div className="w-full max-w-md rounded-2xl border border-[#D4AF37]/25 bg-[#131317] p-8 shadow-2xl">
           <div className="text-center">
             <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full border border-[#D4AF37]/40 bg-[#0A0A0B] text-[#D4AF37]">
@@ -581,7 +956,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   }
 
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#F8F7F4]">
+    <div dir="rtl" className="dark min-h-screen bg-[#0A0A0B] text-[#F8F7F4]">
       {/* Hidden input for quick row photo replacement */}
       <input
         ref={fileInputRef}
@@ -664,95 +1039,9 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
           </div>
         </section>
 
-        {/* Store Branding Assets: Logo & Hero Banner */}
-        <section className="mt-6 grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {/* Store Logo Card */}
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4AF37]/25 bg-[#131317] px-5 py-4">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="flex h-14 min-w-[128px] shrink-0 items-center justify-center rounded-lg border border-white/10 bg-[#0A0A0B] px-3 py-2">
-                <StoreLogo cacheBust={logoCacheBust} size="sm" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-[#F8F7F4]">لۆگۆی فرۆشگا</h2>
-                <p className="mt-0.5 text-xs text-[#F8F7F4]/60">
-                  PNG / WebP (بە پاراستنی شەفافییەت) بۆ سەرەوە و خوارەوەی سایت
-                </p>
-              </div>
-            </div>
-
-            <label className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
-              {uploadingLogo ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <ImageIcon className="h-4 w-4" />
-              )}
-              <span>{uploadingLogo ? 'خەریکی بارکردنە...' : 'بارکردن / گۆڕینی لۆگۆ'}</span>
-              <input
-                type="file"
-                accept="image/png,image/webp,image/jpeg,image/svg+xml"
-                className="hidden"
-                disabled={uploadingLogo}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleStoreLogoUpload(file);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </label>
-          </div>
-
-          {/* Hero Banner Card */}
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[#D4AF37]/25 bg-[#131317] px-5 py-4">
-            <div className="flex items-center gap-4 min-w-0">
-              <div className="h-14 w-24 shrink-0 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0B]">
-                <img
-                  key={heroCacheBust}
-                  src={
-                    heroPreviewFallback
-                      ? '/src/assets/images/hero_luxury_atelier_1796746357494.jpg'
-                      : getHeroBannerUrl(heroCacheBust)
-                  }
-                  alt="Hero Banner Preview"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroPreviewFallback(true)}
-                  className="h-full w-full object-cover"
-                />
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-[#F8F7F4]">
-                  🖼️ گۆڕینی وێنەی سەرەکی (Hero Banner)
-                </h2>
-                <p className="mt-0.5 text-xs text-[#F8F7F4]/60">
-                  WebP · Max 1600px · Quality 0.85 بۆ سەرەوەی فرۆشگا
-                </p>
-              </div>
-            </div>
-
-            <label className="inline-flex min-h-[38px] shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
-              {uploadingHero ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Camera className="h-4 w-4" />
-              )}
-              <span>{uploadingHero ? 'خەریکی بارکردنە...' : 'بارکردن / گۆڕینی وێنە'}</span>
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                disabled={uploadingHero}
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleHeroBannerUpload(file);
-                  e.currentTarget.value = '';
-                }}
-              />
-            </label>
-          </div>
-        </section>
-
-        {/* Primary Section Tabs: Products vs Orders */}
+        {/* Primary Section Tabs: Products vs Orders vs Store Settings */}
         <section className="mt-6 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setActiveTab('products')}
@@ -792,6 +1081,19 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                 </span>
               )}
             </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('settings')}
+              className={`inline-flex min-h-[42px] shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-5 py-2 text-sm font-semibold transition-colors ${
+                activeTab === 'settings'
+                  ? 'bg-[#D4AF37] text-[#0A0A0B]'
+                  : 'border border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50'
+              }`}
+            >
+              <Palette className="h-4 w-4" />
+              <span>🎨 ڕێکخستنەکان و دیزاین</span>
+            </button>
           </div>
 
           {actionFeedback && (
@@ -826,6 +1128,16 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                 >
                   <FileSpreadsheet className="h-4 w-4 text-[#D4AF37]" />
                   <span>📥 هاوتاکردن بە فایلی CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={products.length === 0}
+                  onClick={handleExportCsvBackup}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-lg border border-white/15 bg-[#131317] px-4 py-2 text-sm font-medium text-[#F8F7F4] hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4 text-[#D4AF37]" />
+                  <span>📤 داگرتنی باکئەپی CSV</span>
                 </button>
 
                 <p className="text-xs leading-relaxed text-amber-300/90">
@@ -944,6 +1256,88 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               </div>
             )}
 
+            {/* Bulk Actions Toolbar when rows selected */}
+            {selectedProductIds.length > 0 && (
+              <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/45 bg-[#131317] px-4 py-3 shadow-lg">
+                <div className="flex items-center gap-3">
+                  <span className="rounded-md bg-[#D4AF37]/15 px-2.5 py-1 font-tabular text-xs font-bold text-[#D4AF37]">
+                    {formatNumber(selectedProductIds.length)} کاڵا هەڵبژێردراوە
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProductIds([])}
+                    className="text-xs text-[#F8F7F4]/60 hover:text-[#F8F7F4]"
+                  >
+                    هەڵوەشاندنەوە
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* Bulk Discount % */}
+                  <div className="flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0B] px-2 py-1">
+                    <input
+                      type="number"
+                      min={0}
+                      max={90}
+                      dir="ltr"
+                      value={bulkDiscountPct}
+                      onChange={(e) => setBulkDiscountPct(e.target.value)}
+                      className="w-12 bg-transparent text-center font-tabular text-xs text-[#F8F7F4] focus:outline-none"
+                    />
+                    <span className="text-xs text-[#F8F7F4]/55">%</span>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkApplyDiscount(Number(bulkDiscountPct) || 0)}
+                      className="rounded-md bg-[#D4AF37] px-2.5 py-1 text-[11px] font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+                    >
+                      داشکاندن
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkApplyDiscount(0)}
+                      className="rounded-md border border-white/15 px-2 py-1 text-[11px] text-[#F8F7F4]/75 hover:border-white/35"
+                    >
+                      لابردن
+                    </button>
+                  </div>
+
+                  {/* Bulk Show / Hide */}
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkSetActive(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-[#0A0A0B] px-3 py-1.5 text-xs font-medium text-emerald-300 hover:bg-emerald-500/15 disabled:opacity-50"
+                  >
+                    <Eye className="h-3.5 w-3.5" />
+                    <span>پیشاندان</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => handleBulkSetActive(false)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-[#0A0A0B] px-3 py-1.5 text-xs font-medium text-amber-300 hover:bg-amber-500/15 disabled:opacity-50"
+                  >
+                    <EyeOff className="h-3.5 w-3.5" />
+                    <span>شاردنەوە</span>
+                  </button>
+
+                  {/* Bulk Delete */}
+                  <button
+                    type="button"
+                    disabled={bulkBusy}
+                    onClick={() => setConfirmBulkDeleteOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#DC2626]/40 bg-[#0A0A0B] px-3 py-1.5 text-xs font-medium text-[#FCA5A5] hover:bg-[#DC2626]/20 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>سڕینەوە</span>
+                  </button>
+                </div>
+              </section>
+            )}
+
             {/* Full Product Management Table */}
             <section className="mt-6 overflow-hidden rounded-xl border border-white/10 bg-[#131317]">
               {loadingProducts ? (
@@ -962,6 +1356,24 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                   <table className="w-full text-right text-sm">
                     <thead className="border-b border-white/10 bg-[#0A0A0B] text-xs text-[#F8F7F4]/65">
                       <tr>
+                        <th className="w-10 px-3 py-3.5 text-center">
+                          <input
+                            type="checkbox"
+                            aria-label="هەڵبژاردنی هەموو کاڵاکان"
+                            checked={
+                              filteredProducts.length > 0 &&
+                              filteredProducts.every((p) => selectedProductIds.includes(p.id))
+                            }
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedProductIds(filteredProducts.map((p) => p.id));
+                              } else {
+                                setSelectedProductIds([]);
+                              }
+                            }}
+                            className="h-4 w-4 accent-[#D4AF37]"
+                          />
+                        </th>
                         <th className="px-4 py-3.5">وێنە</th>
                         <th className="px-4 py-3.5">کاڵا و کۆد</th>
                         <th className="px-4 py-3.5">بەش</th>
@@ -975,9 +1387,25 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                       {filteredProducts.map((product) => {
                         const discounted = hasActiveDiscount(product);
                         const pct = getDiscountPercent(product.price, product.discount_price);
+                        const isSelected = selectedProductIds.includes(product.id);
 
                         return (
-                          <tr key={product.id} className="transition-colors hover:bg-white/[0.025]">
+                          <tr
+                            key={product.id}
+                            className={`transition-colors hover:bg-white/[0.025] ${
+                              isSelected ? 'bg-[#D4AF37]/[0.05]' : ''
+                            }`}
+                          >
+                            <td className="px-3 py-3 text-center">
+                              <input
+                                type="checkbox"
+                                aria-label={`هەڵبژاردنی ${product.name}`}
+                                checked={isSelected}
+                                onChange={() => toggleProductSelection(product.id)}
+                                className="h-4 w-4 accent-[#D4AF37]"
+                              />
+                            </td>
+
                             <td className="px-4 py-3">
                               <div className="h-12 w-12 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0B]">
                                 <MonogramImage
@@ -997,7 +1425,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                   {product.code}
                                 </span>
                                 {!product.is_active && (
-                                  <span className="text-[#FCA5A5]">· ناچالاک</span>
+                                  <span className="text-[#FCA5A5]">· شاردراوە</span>
                                 )}
                               </div>
                             </td>
@@ -1011,17 +1439,37 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3 whitespace-nowrap">
-                              <span
-                                className={`font-tabular text-xs font-semibold ${
-                                  product.stock_qty <= 0
-                                    ? 'text-[#DC2626]'
-                                    : product.stock_qty <= 2
-                                    ? 'text-amber-400'
-                                    : 'text-emerald-400'
-                                }`}
-                              >
-                                {product.stock_qty}
-                              </span>
+                              <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0A0A0B] px-1.5 py-1">
+                                <button
+                                  type="button"
+                                  disabled={updatingStockId === product.id || product.stock_qty <= 0}
+                                  onClick={() => handleInlineStockAdjust(product, -1)}
+                                  aria-label="کەمکردنەوەی کۆگا"
+                                  className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#F8F7F4] disabled:opacity-30"
+                                >
+                                  <Minus className="h-3 w-3" />
+                                </button>
+                                <span
+                                  className={`min-w-[24px] text-center font-tabular text-xs font-semibold ${
+                                    product.stock_qty <= 0
+                                      ? 'text-[#DC2626]'
+                                      : product.stock_qty <= 2
+                                      ? 'text-amber-400'
+                                      : 'text-emerald-400'
+                                  }`}
+                                >
+                                  {product.stock_qty}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={updatingStockId === product.id}
+                                  onClick={() => handleInlineStockAdjust(product, 1)}
+                                  aria-label="زیادکردنی کۆگا"
+                                  className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#D4AF37] disabled:opacity-30"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                </button>
+                              </div>
                             </td>
 
                             <td className="px-4 py-3 whitespace-nowrap">
@@ -1111,7 +1559,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               )}
             </section>
           </>
-        ) : (
+        ) : activeTab === 'orders' ? (
           <>
             {/* Orders Search & Status Filter */}
             <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#131317] p-4">
@@ -1358,6 +1806,35 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               )}
             </section>
           </>
+        ) : (
+          <StoreSettingsTab
+            settings={storeSettings}
+            onChange={setStoreSettings}
+            onSave={() => handleSaveStoreSettings()}
+            saving={savingSettings}
+            settingsError={settingsError}
+            setupSql={SETUP_SQL_SNIPPET}
+            copiedSql={copiedSql}
+            onCopySql={() => {
+              navigator.clipboard?.writeText(SETUP_SQL_SNIPPET);
+              setCopiedSql(true);
+              setTimeout(() => setCopiedSql(false), 2000);
+            }}
+            logoCacheBust={logoCacheBust}
+            uploadingLogo={uploadingLogo}
+            onUploadLogo={handleStoreLogoUpload}
+            heroSlideCacheBusts={heroSlideCacheBusts}
+            heroSlideFallbacks={heroSlideFallbacks}
+            onHeroSlideError={(idx) =>
+              setHeroSlideFallbacks((prev) => ({ ...prev, [idx]: true }))
+            }
+            uploadingSlide={uploadingSlide}
+            onUploadHeroSlide={handleHeroSlideUpload}
+            onResetHeroSlide={handleResetHeroSlide}
+            uploadingCategory={uploadingCategory}
+            onUploadCategoryImage={handleUploadCategoryImage}
+            onResetCategoryImage={handleResetCategoryImage}
+          />
         )}
       </main>
 
@@ -1467,6 +1944,44 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               >
                 {deletingOrderBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>بەڵێ، بیسڕەوە</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Bulk Delete Products Confirmation Modal */}
+      {confirmBulkDeleteOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[#DC2626]/40 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
+            <h3 className="text-base font-bold text-[#FCA5A5]">
+              دڵنیایت لە سڕینەوەی {formatNumber(selectedProductIds.length)} کاڵا؟
+            </h3>
+            <p className="mt-2 text-xs text-[#F8F7F4]/60">
+              ئەم کردارە ناگەڕێتەوە و هەموو کاڵا هەڵبژێردراوەکان و وێنەکانیان دەسڕدرێنەوە.
+            </p>
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => setConfirmBulkDeleteOpen(false)}
+                className="rounded-lg border border-white/15 px-4 py-2 text-xs text-[#F8F7F4]/80"
+              >
+                پاشگەزبوونەوە
+              </button>
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={confirmBulkDeleteProducts}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#DC2626] px-4 py-2 text-xs font-semibold text-[#F8F7F4] hover:bg-[#B91C1C]"
+              >
+                {bulkBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>بەڵێ، هەموویان بسڕەوە</span>
               </button>
             </div>
           </div>

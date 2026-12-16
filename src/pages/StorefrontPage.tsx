@@ -1,43 +1,68 @@
-import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   MapPin,
-  ShoppingBag,
-  Search,
-  Sparkles,
-  Tag,
   MessageCircle,
   Clock,
-  Lock,
-  ArrowUpDown,
-  ShieldCheck,
-  PackageCheck,
-  Zap,
   ChevronRight,
   ChevronLeft,
-  ArrowUp,
   Check,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  Tag,
+  X,
 } from 'lucide-react';
 import {
-  CATEGORY_SHOWCASE_IMAGES,
-  formatIQD,
   formatNumber,
+  getCategoryLabel,
   getDiscountPercent,
   getEffectivePrice,
   hasActiveDiscount,
   normalizeCategory,
+  normalizePerfumeVolume,
   parseSizesList,
+  sortPerfumeVolumes,
   sortSizesList,
+  SupportedLang,
 } from '../lib/format';
-import { getHeroBannerUrl, STORE_CONFIG, supabase } from '../lib/supabase';
-import { CATEGORIES, CartItem, CategoryKey, LUXURY_BRANDS, Product } from '../types/product';
-import { GoldParticles } from '../components/GoldParticles';
+import {
+  LANG_STORAGE_KEY,
+  normalizePerfumeGender,
+  THEME_STORAGE_KEY,
+  ThemeMode,
+  TRANSLATIONS,
+} from '../lib/i18n';
+import {
+  DEFAULT_STORE_SETTINGS,
+  fetchStoreSettings,
+  getResolvedCategoryImage,
+} from '../lib/storeSettings';
+import {
+  buildWhatsAppUrl,
+  getHeroSlideUrl,
+  HERO_SLIDE_FALLBACKS,
+  STORE_CONFIG,
+  supabase,
+} from '../lib/supabase';
+import {
+  CATEGORIES,
+  CartItem,
+  CategoryKey,
+  LUXURY_BRANDS,
+  PERFUME_VOLUME_OPTIONS,
+  Product,
+  StoreSettingsData,
+} from '../types/product';
 import { ProductCard } from '../components/ProductCard';
 import { ProductModal } from '../components/ProductModal';
 import { CartDrawer } from '../components/CartDrawer';
+import { WishlistDrawer } from '../components/WishlistDrawer';
 import { StoreLogo } from '../components/StoreLogo';
-import { FeaturedSpotlight } from '../components/FeaturedSpotlight';
-import { InstagramButton } from '../components/SocialLinks';
+import { InstagramButton, InstagramIcon } from '../components/SocialLinks';
+import { SeasonalParticles } from '../components/SeasonalParticles';
+import { StorefrontHeader } from '../components/StorefrontHeader';
+import { MobileBottomBar } from '../components/MobileBottomBar';
 
 interface StorefrontPageProps {
   onNavigateAdmin: () => void;
@@ -47,45 +72,123 @@ type FilterTab = 'all' | 'offers' | CategoryKey;
 type SortOption = 'newest' | 'discounts' | 'price_asc' | 'price_desc';
 
 const CART_STORAGE_KEY = 'mustafa_brand_cart_v1';
-const ITEMS_PER_PAGE = 16;
-const HERO_FALLBACK_IMG = '/src/assets/images/hero_luxury_atelier_1796746357494.jpg';
+const WISHLIST_STORAGE_KEY = 'mustafa_brand_wishlist_v1';
 const DEFAULT_SHOE_SIZES = ['38', '39', '40', '41', '42', '43', '44', '45', '46'];
 
-function buildPaginationItems(currentPage: number, totalPages: number): (number | 'ellipsis')[] {
-  if (totalPages <= 7) {
-    return Array.from({ length: totalPages }, (_, i) => i + 1);
-  }
-  const pages: (number | 'ellipsis')[] = [1];
-  const left = Math.max(2, currentPage - 1);
-  const right = Math.min(totalPages - 1, currentPage + 1);
-
-  if (left > 2) pages.push('ellipsis');
-  for (let p = left; p <= right; p += 1) {
-    pages.push(p);
-  }
-  if (right < totalPages - 1) pages.push('ellipsis');
-  pages.push(totalPages);
-  return pages;
-}
-
 export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
+  const [hasExplicitThemeChoice] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return saved === 'light' || saved === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    try {
+      const saved = localStorage.getItem(THEME_STORAGE_KEY);
+      return saved === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
+
+  const [lang, setLang] = useState<SupportedLang>(() => {
+    try {
+      const saved = localStorage.getItem(LANG_STORAGE_KEY);
+      if (saved === 'ar' || saved === 'en' || saved === 'ku') return saved;
+    } catch {
+      // Ignore storage read errors
+    }
+    return 'ku';
+  });
+
+  const t = TRANSLATIONS[lang];
+  const isRtl = t.dir === 'rtl';
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dir = TRANSLATIONS[lang].dir;
+    root.lang = TRANSLATIONS[lang].htmlLang;
+    try {
+      localStorage.setItem(LANG_STORAGE_KEY, lang);
+    } catch {
+      // Ignore storage write errors
+    }
+  }, [lang]);
+
+  const handleThemeToggle = (nextTheme?: ThemeMode) => {
+    const target = nextTheme ?? (theme === 'light' ? 'dark' : 'light');
+    setTheme(target);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, target);
+    } catch {
+      // Ignore storage errors
+    }
+  };
+
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
+  const [storeSettings, setStoreSettings] = useState<StoreSettingsData>(DEFAULT_STORE_SETTINGS);
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [selectedShoeSize, setSelectedShoeSize] = useState<string>('all');
+  const [selectedPerfumeGender, setSelectedPerfumeGender] = useState<string>('all');
+  const [selectedPerfumeVolume, setSelectedPerfumeVolume] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
 
-  const [heroSrc, setHeroSrc] = useState<string>(() => getHeroBannerUrl());
-  const [showBackToTop, setShowBackToTop] = useState(false);
+  // 3-Slide Hero State
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+  const [heroSlideDir, setHeroSlideDir] = useState<1 | -1>(1);
+  const [heroInteractionTick, setHeroInteractionTick] = useState(0);
+  const [heroDragX, setHeroDragX] = useState(0);
+  const [heroSlideUrls, setHeroSlideUrls] = useState<[string, string, string]>(() => [
+    getHeroSlideUrl(1),
+    getHeroSlideUrl(2),
+    getHeroSlideUrl(3),
+  ]);
+  const [isHeroPaused, setIsHeroPaused] = useState(false);
+  const heroTouchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const heroDidSwipeRef = useRef(false);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [isWishlistOpen, setIsWishlistOpen] = useState(false);
+  const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isMobileSettingsOpen, setIsMobileSettingsOpen] = useState(false);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
+  const adminTapCountRef = useRef(0);
+  const adminTapTimerRef = useRef<number | null>(null);
+
+  const handleCopyrightTap = () => {
+    adminTapCountRef.current += 1;
+    if (adminTapTimerRef.current !== null) {
+      window.clearTimeout(adminTapTimerRef.current);
+    }
+    if (adminTapCountRef.current >= 5) {
+      adminTapCountRef.current = 0;
+      onNavigateAdmin();
+      return;
+    }
+    adminTapTimerRef.current = window.setTimeout(() => {
+      adminTapCountRef.current = 0;
+    }, 2500);
+  };
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -96,51 +199,78 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     }
   });
 
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(WISHLIST_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
   useEffect(() => {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
     } catch {
-      // Ignore storage quota issues
+      // Ignore storage errors
     }
   }, [cart]);
 
   useEffect(() => {
+    try {
+      localStorage.setItem(WISHLIST_STORAGE_KEY, JSON.stringify(wishlistIds));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [wishlistIds]);
+
+  useEffect(() => {
     let cancelled = false;
-    const fetchProducts = async () => {
+
+    const loadInitialData = async () => {
       setLoading(true);
       try {
-        const { data, error } = await supabase
-          .from(STORE_CONFIG.PRODUCTS_TABLE)
-          .select(
-            'id, name, code, barcode, category, brand, stock_qty, price, discount_price, quality_note, description, image_url, image_url_2, specs, is_active, created_at, updated_at'
-          )
-          .eq('is_active', true)
-          .order('created_at', { ascending: false });
-
-        if (error) {
-          throw error;
-        }
+        const [productsRes, settingsRes] = await Promise.all([
+          supabase
+            .from(STORE_CONFIG.PRODUCTS_TABLE)
+            .select(
+              'id, name, code, barcode, category, brand, stock_qty, price, discount_price, quality_note, description, image_url, image_url_2, specs, is_active, created_at, updated_at'
+            )
+            .eq('is_active', true)
+            .order('created_at', { ascending: false }),
+          fetchStoreSettings(),
+        ]);
 
         if (!cancelled) {
-          setProducts((data as Product[]) || []);
+          if (!productsRes.error && productsRes.data) {
+            setProducts((productsRes.data as Product[]) || []);
+          } else {
+            setProducts([]);
+          }
+
+          setStoreSettings(settingsRes);
+          setHeroSlideUrls([
+            getHeroSlideUrl(1, settingsRes.hero_updated_at?.[1]),
+            getHeroSlideUrl(2, settingsRes.hero_updated_at?.[2]),
+            getHeroSlideUrl(3, settingsRes.hero_updated_at?.[3]),
+          ]);
+
+          if (!hasExplicitThemeChoice && settingsRes.default_theme) {
+            setTheme(settingsRes.default_theme);
+          }
         }
       } catch {
-        // Keep public storefront calm with empty list on fetch issues (diagnostics stay in /admin)
-        if (!cancelled) {
-          setProducts([]);
-        }
+        if (!cancelled) setProducts([]);
       } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
+        if (!cancelled) setLoading(false);
       }
     };
 
-    fetchProducts();
+    loadInitialData();
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasExplicitThemeChoice]);
 
   useEffect(() => {
     if (loading || products.length === 0) return;
@@ -155,24 +285,53 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     }
   }, [loading, products]);
 
+  const activeHeroIndices = useMemo(() => {
+    const slides: (0 | 1 | 2)[] = [0, 1, 2];
+    const enabled = slides.filter((idx) => {
+      const slideNum = (idx + 1) as 1 | 2 | 3;
+      return !storeSettings.hero_slides?.[slideNum]?.disabled;
+    });
+    return enabled.length > 0 ? enabled : slides;
+  }, [storeSettings.hero_slides]);
+
   useEffect(() => {
-    const onScroll = () => {
-      setShowBackToTop(window.scrollY > 420);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+    if (isHeroPaused || activeHeroIndices.length <= 1) return;
+    const timer = window.setInterval(() => {
+      setHeroSlideDir(1);
+      setHeroSlideIdx((prev) => {
+        const pos = activeHeroIndices.indexOf(prev as 0 | 1 | 2);
+        const nextPos = pos === -1 ? 0 : (pos + 1) % activeHeroIndices.length;
+        return activeHeroIndices[nextPos];
+      });
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isHeroPaused, activeHeroIndices, heroSlideIdx, heroInteractionTick]);
 
   useEffect(() => {
     if (activeTab !== 'shoes' && selectedShoeSize !== 'all') {
       setSelectedShoeSize('all');
     }
-  }, [activeTab, selectedShoeSize]);
+    if (activeTab !== 'perfume') {
+      if (selectedPerfumeGender !== 'all') setSelectedPerfumeGender('all');
+      if (selectedPerfumeVolume !== 'all') setSelectedPerfumeVolume('all');
+    }
+  }, [activeTab, selectedShoeSize, selectedPerfumeGender, selectedPerfumeVolume]);
+
+  const itemsPerPage = storeSettings.products_per_page || 8;
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, selectedBrand, selectedShoeSize, searchQuery, sortBy, inStockOnly]);
+  }, [
+    activeTab,
+    selectedBrand,
+    selectedShoeSize,
+    selectedPerfumeGender,
+    selectedPerfumeVolume,
+    searchQuery,
+    sortBy,
+    inStockOnly,
+    itemsPerPage,
+  ]);
 
   const discountedProducts = useMemo(
     () =>
@@ -185,6 +344,33 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         ),
     [products]
   );
+
+  const maxDiscountPct = useMemo(() => {
+    if (discountedProducts.length === 0) return 0;
+    return getDiscountPercent(
+      discountedProducts[0].price,
+      discountedProducts[0].discount_price
+    );
+  }, [discountedProducts]);
+
+  const newArrivalProducts = useMemo(() => {
+    const inStockSorted = [...products]
+      .filter((p) => p.is_active !== false && p.stock_qty > 0)
+      .sort((a, b) => {
+        const timeA = a.created_at ? new Date(a.created_at).getTime() : 0;
+        const timeB = b.created_at ? new Date(b.created_at).getTime() : 0;
+        return timeB - timeA;
+      });
+
+    const withPhotos = inStockSorted.filter((p) => Boolean(p.image_url && p.image_url.trim()));
+    if (withPhotos.length >= 4) {
+      return withPhotos.slice(0, 4);
+    }
+
+    const pickedIds = new Set(withPhotos.map((p) => p.id));
+    const withoutPhotos = inStockSorted.filter((p) => !pickedIds.has(p.id));
+    return [...withPhotos, ...withoutPhotos].slice(0, 4);
+  }, [products]);
 
   const availableBrands = useMemo(() => {
     const map = new Map<string, string>();
@@ -208,13 +394,34 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     return sortSizesList(collected, 'shoes');
   }, [products]);
 
+  const perfumeFiltersMeta = useMemo(() => {
+    const volumes: string[] = [];
+    let hasUnisex = false;
+    products.forEach((p) => {
+      if (normalizeCategory(p.category) !== 'perfume') return;
+      if (p.specs?.volume_ml) {
+        const norm = normalizePerfumeVolume(p.specs.volume_ml);
+        if (norm) volumes.push(norm);
+      }
+      if (normalizePerfumeGender(p.specs?.gender) === 'unisex') {
+        hasUnisex = true;
+      }
+    });
+    return {
+      volumes:
+        volumes.length > 0 ? sortPerfumeVolumes(volumes) : [...PERFUME_VOLUME_OPTIONS],
+      hasUnisex,
+    };
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
     const list = products.filter((p) => {
+      const normCat = normalizeCategory(p.category);
       if (activeTab === 'offers' && !hasActiveDiscount(p)) return false;
       if (activeTab !== 'all' && activeTab !== 'offers') {
-        if (normalizeCategory(p.category) !== activeTab) return false;
+        if (normCat !== activeTab) return false;
       }
 
       if (selectedBrand !== 'all' && p.brand?.toLowerCase() !== selectedBrand.toLowerCase()) {
@@ -233,6 +440,19 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
           const escaped = selectedShoeSize.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           const standaloneRegex = new RegExp(`(?:^|[^0-9.])${escaped}(?:$|[^0-9.])`);
           if (!standaloneRegex.test(p.name || '')) {
+            return false;
+          }
+        }
+      }
+
+      if (activeTab === 'perfume') {
+        if (selectedPerfumeGender !== 'all') {
+          const g = normalizePerfumeGender(p.specs?.gender);
+          if (g !== selectedPerfumeGender) return false;
+        }
+        if (selectedPerfumeVolume !== 'all') {
+          const vol = normalizePerfumeVolume(p.specs?.volume_ml);
+          if (vol.toLowerCase() !== selectedPerfumeVolume.toLowerCase()) {
             return false;
           }
         }
@@ -260,22 +480,75 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     }
 
     return sorted;
-  }, [products, activeTab, selectedBrand, selectedShoeSize, searchQuery, sortBy, inStockOnly]);
+  }, [
+    products,
+    activeTab,
+    selectedBrand,
+    selectedShoeSize,
+    selectedPerfumeGender,
+    selectedPerfumeVolume,
+    searchQuery,
+    sortBy,
+    inStockOnly,
+  ]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / itemsPerPage));
   const safePage = Math.min(currentPage, totalPages);
 
   const paginatedProducts = useMemo(() => {
-    const start = (safePage - 1) * ITEMS_PER_PAGE;
-    return filteredProducts.slice(start, start + ITEMS_PER_PAGE);
-  }, [filteredProducts, safePage]);
+    const start = (safePage - 1) * itemsPerPage;
+    return filteredProducts.slice(start, start + itemsPerPage);
+  }, [filteredProducts, safePage, itemsPerPage]);
 
-  const paginationItems = useMemo(
-    () => buildPaginationItems(safePage, totalPages),
-    [safePage, totalPages]
-  );
+  const paginationItems = useMemo(() => {
+    if (totalPages <= 5) {
+      return Array.from({ length: totalPages }, (_, idx) => idx + 1);
+    }
+    const pages: (number | 'ellipsis')[] = [1];
+    if (safePage > 3) pages.push('ellipsis');
+    const start = Math.max(2, safePage - 1);
+    const end = Math.min(totalPages - 1, safePage + 1);
+    for (let i = start; i <= end; i += 1) {
+      pages.push(i);
+    }
+    if (safePage < totalPages - 2) pages.push('ellipsis');
+    pages.push(totalPages);
+    return pages;
+  }, [safePage, totalPages]);
 
-  const handleAddToCart = (product: Product, selectedSize?: string) => {
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (selectedBrand !== 'all') count += 1;
+    if (sortBy !== 'newest') count += 1;
+    if (inStockOnly) count += 1;
+    if (activeTab === 'shoes' && selectedShoeSize !== 'all') count += 1;
+    if (activeTab === 'perfume' && selectedPerfumeGender !== 'all') count += 1;
+    if (activeTab === 'perfume' && selectedPerfumeVolume !== 'all') count += 1;
+    return count;
+  }, [
+    selectedBrand,
+    sortBy,
+    inStockOnly,
+    activeTab,
+    selectedShoeSize,
+    selectedPerfumeGender,
+    selectedPerfumeVolume,
+  ]);
+
+  const wishlistedProducts = useMemo(() => {
+    const idSet = new Set(wishlistIds);
+    return products.filter((p) => idSet.has(p.id));
+  }, [products, wishlistIds]);
+
+  const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
+
+  const toggleWishlist = useCallback((productId: string) => {
+    setWishlistIds((prev) =>
+      prev.includes(productId) ? prev.filter((id) => id !== productId) : [productId, ...prev]
+    );
+  }, []);
+
+  const handleAddToCart = useCallback((product: Product, selectedSize?: string) => {
     if (product.stock_qty <= 0) return;
     const normalizedSize = selectedSize?.trim() || undefined;
 
@@ -298,7 +571,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     window.setTimeout(() => {
       setAddedToast((curr) => (curr?.startsWith(product.name) ? null : curr));
     }, 2400);
-  };
+  }, []);
 
   const handleUpdateCartQty = (
     productId: string,
@@ -323,23 +596,62 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     );
   };
 
-  const totalCartItems = cart.reduce((sum, item) => sum + item.quantity, 0);
-  const totalCartAmount = cart.reduce(
-    (sum, item) => sum + getEffectivePrice(item.product) * item.quantity,
-    0
-  );
+  const resetAllFilters = () => {
+    setActiveTab('all');
+    setSelectedBrand('all');
+    setSelectedShoeSize('all');
+    setSelectedPerfumeGender('all');
+    setSelectedPerfumeVolume('all');
+    setSearchQuery('');
+    setSortBy('newest');
+    setInStockOnly(false);
+  };
 
-  const scrollToSection = (id: string) => {
+  const totalCartItems = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const scrollToSection = useCallback((id: string) => {
     const el = document.getElementById(id);
     if (el) el.scrollIntoView({ behavior: 'smooth' });
-  };
+  }, []);
 
-  const handleBrandQuickFilter = (brand: string) => {
-    setSelectedBrand(brand);
-    setActiveTab('all');
-    setCurrentPage(1);
-    scrollToSection('catalog');
-  };
+  const handleToggleMobileSearch = useCallback(() => {
+    setIsMobileSearchOpen((prev) => !prev);
+  }, []);
+
+  const handleCycleLang = useCallback(() => {
+    setLang((prev) => (prev === 'ku' ? 'ar' : prev === 'ar' ? 'en' : 'ku'));
+  }, []);
+
+  const handleHeaderThemeToggle = useCallback(() => {
+    setTheme((prev) => {
+      const next: ThemeMode = prev === 'light' ? 'dark' : 'light';
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  }, []);
+
+  const handleOpenWishlist = useCallback(() => setIsWishlistOpen(true), []);
+  const handleOpenCart = useCallback(() => setIsCartOpen(true), []);
+  const handleOpenMobileSettings = useCallback(() => setIsMobileSettingsOpen(true), []);
+  const handleScrollHome = useCallback(() => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
+  const handleBrowseCategories = useCallback(() => {
+    scrollToSection(
+      storeSettings.show_categories_section !== false ? 'categories' : 'catalog'
+    );
+  }, [scrollToSection, storeSettings.show_categories_section]);
+  const handleSelectHeaderTab = useCallback(
+    (tab: FilterTab) => {
+      setActiveTab(tab);
+      scrollToSection('catalog');
+    },
+    [scrollToSection]
+  );
 
   const handlePageChange = (page: number) => {
     const clamped = Math.min(Math.max(1, page), totalPages);
@@ -347,561 +659,592 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     scrollToSection('catalog');
   };
 
+  const handleSlideImageError = (idx: 0 | 1 | 2) => {
+    const slideNum = (idx + 1) as 1 | 2 | 3;
+    const fallback = HERO_SLIDE_FALLBACKS[slideNum];
+    setHeroSlideUrls((prev) => {
+      if (prev[idx] === fallback) return prev;
+      const next: [string, string, string] = [...prev];
+      next[idx] = fallback;
+      return next;
+    });
+  };
+
+  const effectiveSlideIdx = activeHeroIndices.includes(heroSlideIdx as 0 | 1 | 2)
+    ? (heroSlideIdx as 0 | 1 | 2)
+    : activeHeroIndices[0];
+  const activeSlideNum = (effectiveSlideIdx + 1) as 1 | 2 | 3;
+  const activeSlideMeta = storeSettings.hero_slides?.[activeSlideNum];
+  const slideLinkTarget = activeSlideMeta?.link_category;
+  const hasSlideLink = Boolean(slideLinkTarget && slideLinkTarget !== 'none');
+
+  const stepHeroSlide = (direction: 1 | -1) => {
+    if (activeHeroIndices.length <= 1) return;
+    const currentEffective = activeHeroIndices.includes(heroSlideIdx as 0 | 1 | 2)
+      ? (heroSlideIdx as 0 | 1 | 2)
+      : activeHeroIndices[0];
+    const pos = activeHeroIndices.indexOf(currentEffective);
+    const targetPos =
+      pos === -1
+        ? 0
+        : (pos + direction + activeHeroIndices.length) % activeHeroIndices.length;
+    setHeroSlideDir(direction);
+    setHeroSlideIdx(activeHeroIndices[targetPos]);
+    setHeroInteractionTick((n) => n + 1);
+  };
+
+  const selectHeroSlide = (targetIdx: 0 | 1 | 2) => {
+    setHeroSlideDir(targetIdx >= effectiveSlideIdx ? 1 : -1);
+    setHeroSlideIdx(targetIdx);
+    setHeroInteractionTick((n) => n + 1);
+  };
+
+  const handleSlideClick = () => {
+    if (heroDidSwipeRef.current) {
+      heroDidSwipeRef.current = false;
+      return;
+    }
+    if (!hasSlideLink || !slideLinkTarget || slideLinkTarget === 'none') return;
+    setActiveTab(slideLinkTarget);
+    scrollToSection('catalog');
+  };
+
+  const DirectionChevron = isRtl ? ChevronLeft : ChevronRight;
+
+  const liveWhatsAppUrl = buildWhatsAppUrl(storeSettings.whatsapp_number);
+  const liveInstagramUrl = storeSettings.instagram_url || STORE_CONFIG.INSTAGRAM_URL;
+  const liveMapsUrl = storeSettings.maps_url || STORE_CONFIG.FOOTER_MAPS_URL;
+  const liveWorkingHours = storeSettings.working_hours || t.workingHours;
+
+  const currentSectionTitle =
+    activeTab === 'all'
+      ? t.collectionTitle
+      : activeTab === 'offers'
+      ? t.offers
+      : getCategoryLabel(activeTab, lang);
+
   return (
-    <div className="min-h-screen bg-[#0A0A0B] text-[#F8F7F4]">
-      {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header className="sticky top-0 z-40 border-b border-[#D4AF37]/15 bg-[#0A0A0B]/92 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-4 py-3.5 sm:px-6 lg:px-8">
-          {/* Zone 1: Store Logo */}
-          <a href="#hero" className="whitespace-nowrap shrink-0">
-            <StoreLogo size="md" />
-          </a>
+    <div
+      id="top"
+      dir={t.dir}
+      className="min-h-screen bg-[#F3F4F6] text-[#111111] transition-colors duration-200 dark:bg-[#09090B] dark:text-white"
+    >
+      <SeasonalParticles mode={storeSettings.seasonal_effect} theme={theme} />
+      <StorefrontHeader
+        t={t}
+        lang={lang}
+        isRtl={isRtl}
+        theme={theme}
+        activeTab={activeTab}
+        searchQuery={searchQuery}
+        isMobileSearchOpen={isMobileSearchOpen}
+        wishlistCount={wishlistIds.length}
+        totalCartItems={totalCartItems}
+        logoUpdatedAt={storeSettings.logo_updated_at}
+        onSearchChange={setSearchQuery}
+        onToggleMobileSearch={handleToggleMobileSearch}
+        onSetLang={setLang}
+        onCycleLang={handleCycleLang}
+        onToggleTheme={handleHeaderThemeToggle}
+        onOpenWishlist={handleOpenWishlist}
+        onOpenCart={handleOpenCart}
+        onSelectTab={handleSelectHeaderTab}
+      />
 
-          {/* Zone 2: 5 concise single-line nav links */}
-          <nav className="hidden items-center gap-6 text-sm font-medium text-[#F8F7F4]/75 md:flex">
-            <a
-              href="#hero"
-              className="transition-colors hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-            >
-              سەرەکی
-            </a>
-            <a
-              href="#offers"
-              className="transition-colors hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-            >
-              داشکاندنەکان
-            </a>
-            <a
-              href="#catalog"
-              className="transition-colors hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-            >
-              کۆڵێکشن
-            </a>
-            <a
-              href="#about"
-              className="transition-colors hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-            >
-              دەربارەمان
-            </a>
-            <a
-              href="#contact"
-              className="transition-colors hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-            >
-              پەیوەندی
-            </a>
-          </nav>
-
-          {/* Zone 3: 1 primary action */}
-          <button
-            type="button"
-            onClick={() => setIsCartOpen(true)}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#131317] px-4 py-2 text-xs font-semibold text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0B] whitespace-nowrap shrink-0"
-          >
-            <ShoppingBag className="h-4 w-4 text-[#D4AF37]" />
-            <span>سەبەتە</span>
-            <span className="font-tabular rounded bg-[#D4AF37] px-1.5 py-0.5 text-[11px] font-bold text-[#0A0A0B]">
-              {totalCartItems}
-            </span>
-          </button>
-        </div>
-      </header>
-
-      {/* Hero Section */}
-      <section id="hero" className="relative overflow-hidden border-b border-white/10">
-        <GoldParticles />
-
-        <div className="relative z-10 mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-10 px-4 py-12 sm:px-6 lg:grid-cols-12 lg:gap-12 lg:px-8 lg:py-20">
-          {/* Right Column (RTL Start): Authentic Story & Direct CTAs */}
-          <motion.div
-            initial={{ opacity: 0, y: 18 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-            className="flex flex-col justify-center lg:col-span-6"
-          >
-            <p className="text-sm font-medium tracking-wide text-[#D4AF37]">
-              فرۆشگای براندە جیهانییە ڕەسەنەکان لە کوردستان
-            </p>
-
-            <h1 className="mt-4 text-3xl font-bold leading-[1.3] text-[#F8F7F4] sm:text-5xl">
-              هەموو کاڵاکان <span className="text-[#D4AF37]">١٠٠٪ براندی جیهانی</span> و ڕەسەنن
-            </h1>
-
-            <p className="mt-5 max-w-xl text-base leading-relaxed text-[#F8F7F4]/75">
-              لە <span dir="ltr" className="font-luxury text-[#F8F7F4]">Mustafa Brand</span>،
-              جلوبەرگ، پێڵاو، بۆن، کاتژمێر و بەرهەمەکانی جوانکاری پیاوان لە براندە جیهانییەکانەوە
-              بە ١٠٠٪ ئەسڵی (Original) و بەردەستبوونی ڕاستەوخۆ پێشکەش دەکرێن.
-            </p>
-
-            <div className="mt-8 flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('offers');
-                  scrollToSection(discountedProducts.length > 0 ? 'offers' : 'catalog');
-                }}
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2.5 text-sm font-semibold text-[#0A0A0B] transition-all hover:bg-[#E8CC6D] whitespace-nowrap shrink-0"
-              >
-                <Tag className="h-4 w-4" />
-                <span>داشکاندنەکان ببینە</span>
-              </button>
-
-              <a
-                href={STORE_CONFIG.HERO_MAPS_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#131317] px-5 py-2.5 text-sm font-medium text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-              >
-                <MapPin className="h-4 w-4 text-[#D4AF37]" />
-                <span>شوێنمان لەسەر نەخشە</span>
-              </a>
-
-              <InstagramButton label="ئینستاگرام" />
-            </div>
-
-            <div className="mt-10 grid grid-cols-3 gap-6 border-t border-white/10 pt-6">
-              <div>
-                <p className="font-tabular text-2xl font-bold text-[#D4AF37]">100%</p>
-                <p className="mt-1 text-xs text-[#F8F7F4]/60">براندی ڕەسەن</p>
-              </div>
-              <div>
-                <p className="font-tabular text-2xl font-bold text-[#F8F7F4]">5</p>
-                <p className="mt-1 text-xs text-[#F8F7F4]/60">بەشی سەرەکی</p>
-              </div>
-              <div>
-                <p dir="ltr" className="font-tabular text-2xl font-bold text-[#F8F7F4] text-right">
-                  100+
-                </p>
-                <p className="mt-1 text-xs text-[#F8F7F4]/60">براندی جیهانی</p>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Left Column (RTL End): Floating 3D Glass/Gold Luxury Hero Visual */}
-          <motion.div
-            initial={{ opacity: 0, y: 12, scale: 0.985 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.65, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-            className="relative flex lg:col-span-6"
-          >
-            <div className="pointer-events-none absolute -inset-2 rounded-3xl bg-gradient-to-tr from-[#D4AF37]/15 via-transparent to-[#D4AF37]/10 blur-xl" />
-            <div className="relative flex w-full flex-col rounded-2xl border border-[#D4AF37]/35 bg-[#131317]/75 p-2.5 shadow-[0_24px_70px_-15px_rgba(212,175,55,0.2)] backdrop-blur-md">
-              <div className="relative h-72 w-full flex-1 overflow-hidden rounded-xl border border-white/10 bg-[#0A0A0B] sm:h-96 lg:h-full">
-                <img
-                  src={heroSrc}
-                  alt="Mustafa Brand Authentic Global Brands"
-                  referrerPolicy="no-referrer"
-                  onError={() => {
-                    if (heroSrc !== HERO_FALLBACK_IMG) {
-                      setHeroSrc(HERO_FALLBACK_IMG);
-                    }
-                  }}
-                  className="h-full w-full object-cover"
-                />
-                <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0A0B]/85 via-[#0A0A0B]/15 to-transparent" />
-                <div className="absolute right-5 bottom-5 left-5 flex items-end justify-between gap-4">
-                  <div>
-                    <p dir="ltr" className="font-luxury text-lg font-medium text-[#F8F7F4]">
-                      100% Authentic Global Brands
-                    </p>
-                    <p className="mt-0.5 text-xs text-[#D4AF37]">
-                      جلوبەرگ · پێڵاو · بۆن · کاتژمێر · جوانکاری
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Infinite Luxury Brand Marquee */}
-      <section aria-label="Luxury Brands" className="border-b border-white/10 bg-[#131317]/70 py-5">
-        <div dir="ltr" className="relative overflow-hidden">
-          <div className="pointer-events-none absolute inset-y-0 left-0 z-10 w-12 bg-gradient-to-r from-[#0A0A0B] to-transparent" />
-          <div className="pointer-events-none absolute inset-y-0 right-0 z-10 w-12 bg-gradient-to-l from-[#0A0A0B] to-transparent" />
+      <main className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-[108px]">
+        {/* Clean Pure-Image 3-Slide Hero Banner (Balanced Aspect Ratio, No Cropping) */}
+        <section
+          aria-label="Hero Carousel"
+          onMouseEnter={() => setIsHeroPaused(true)}
+          onMouseLeave={() => setIsHeroPaused(false)}
+          className="mt-2 sm:mt-3"
+        >
           <div
-            dir="ltr"
-            className="mustafa-marquee-track flex w-max items-center gap-12"
+            onClick={handleSlideClick}
+            onTouchStart={(e) => {
+              const touch = e.touches[0];
+              if (!touch) return;
+              heroTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+              heroDidSwipeRef.current = false;
+              setIsHeroPaused(true);
+            }}
+            onTouchMove={(e) => {
+              if (!heroTouchStartRef.current || activeHeroIndices.length <= 1) return;
+              const touch = e.touches[0];
+              if (!touch) return;
+              const dx = touch.clientX - heroTouchStartRef.current.x;
+              const dy = touch.clientY - heroTouchStartRef.current.y;
+              if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+                setHeroDragX(Math.max(-96, Math.min(96, dx * 0.45)));
+              }
+            }}
+            onTouchEnd={(e) => {
+              if (!heroTouchStartRef.current) return;
+              const touch = e.changedTouches[0];
+              const dx = touch ? touch.clientX - heroTouchStartRef.current.x : 0;
+              const dy = touch ? touch.clientY - heroTouchStartRef.current.y : 0;
+              if (
+                activeHeroIndices.length > 1 &&
+                Math.abs(dx) > 40 &&
+                Math.abs(dx) > Math.abs(dy)
+              ) {
+                heroDidSwipeRef.current = true;
+                stepHeroSlide(dx < 0 ? 1 : -1);
+              }
+              heroTouchStartRef.current = null;
+              setHeroDragX(0);
+              setIsHeroPaused(false);
+            }}
+            onTouchCancel={() => {
+              heroTouchStartRef.current = null;
+              setHeroDragX(0);
+              setIsHeroPaused(false);
+            }}
+            className={`touch-pan-y group relative aspect-[16/10] w-full max-h-[480px] select-none overflow-hidden rounded-2xl border border-[#E4E4E7] bg-[#EFEFF1] sm:aspect-[16/9] md:aspect-[2.1/1] dark:border-[#27272A] dark:bg-[#141417] ${
+              hasSlideLink ? 'cursor-pointer' : ''
+            }`}
           >
-            {[...availableBrands, ...availableBrands].map((brand, idx) => (
-              <button
-                key={`${brand}-${idx}`}
-                type="button"
-                onClick={() => handleBrandQuickFilter(brand)}
-                className="group flex shrink-0 items-center gap-12 text-[#F8F7F4]/80 transition-colors hover:text-[#D4AF37] whitespace-nowrap"
-              >
-                <span className="font-luxury text-lg tracking-[0.18em] uppercase whitespace-nowrap md:text-xl">
-                  {brand}
+            <motion.div
+              animate={{ x: heroDragX }}
+              transition={{ duration: heroDragX === 0 ? 0.22 : 0, ease: [0.16, 1, 0.3, 1] }}
+              className="absolute inset-0"
+            >
+              <AnimatePresence mode="wait" custom={heroSlideDir}>
+                <motion.div
+                  key={`hero-slide-${effectiveSlideIdx}`}
+                  custom={heroSlideDir}
+                  initial={{ opacity: 0.45, x: heroSlideDir * 28 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0.45, x: heroSlideDir * -28 }}
+                  transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                  className="absolute inset-0"
+                >
+                  <img
+                    src={heroSlideUrls[effectiveSlideIdx]}
+                    alt={`Mustafa Brand Banner ${activeSlideNum}`}
+                    referrerPolicy="no-referrer"
+                    draggable={false}
+                    decoding="async"
+                    onError={() => handleSlideImageError(effectiveSlideIdx)}
+                    className="h-full w-full object-cover object-center"
+                  />
+                </motion.div>
+              </AnimatePresence>
+            </motion.div>
+
+            {/* Optional Subtle Caption ONLY if explicitly entered in /admin */}
+            {activeSlideMeta?.caption?.trim() && (
+              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4">
+                <span className="rounded-full bg-[#111111]/85 px-3.5 py-1 text-[11px] font-medium text-white">
+                  {activeSlideMeta.caption.trim()}
                 </span>
-                <span className="text-xs text-[#D4AF37]/60" aria-hidden="true">
-                  ◆
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* Featured 3D Spotlight Carousel */}
-      {!loading && products.length > 0 && (
-        <FeaturedSpotlight
-          products={products}
-          onSelect={setSelectedProduct}
-          onAddToCart={handleAddToCart}
-        />
-      )}
-
-      {/* Special Offers Spotlight Section */}
-      {discountedProducts.length > 0 && (
-        <section id="offers" className="border-b border-white/10 bg-[#0A0A0B] py-16">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#DC2626]">
-                  <Sparkles className="h-4 w-4" />
-                  <span>ئۆفەرە تایبەتەکان</span>
-                </div>
-                <h2 className="mt-2 text-2xl font-bold text-[#F8F7F4] sm:text-3xl">
-                  داشکاندنەکان (Special Offers)
-                </h2>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab('offers');
-                  scrollToSection('catalog');
-                }}
-                className="text-sm font-medium text-[#D4AF37] transition-colors hover:text-[#E8CC6D]"
-              >
-                بینینی هەموو داشکاندنەکان ←
-              </button>
-            </div>
+            )}
 
-            <div className="mt-8 grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {discountedProducts.slice(0, 6).map((product, index) => (
-                <ProductCard
-                  key={`offer-${product.id}`}
-                  product={product}
-                  index={index}
-                  onSelect={setSelectedProduct}
-                  onAddToCart={handleAddToCart}
-                />
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Main Catalog Section */}
-      <section id="catalog" className="py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col gap-6 border-b border-white/10 pb-8">
-            <div className="flex flex-wrap items-end justify-between gap-4">
-              <div>
-                <h2 className="text-2xl font-bold text-[#F8F7F4] sm:text-3xl">
-                  کۆڵێکشنی کاڵاکان
-                </h2>
-                <p className="mt-1.5 text-sm text-[#F8F7F4]/60">
-                  هەموو بەرهەمەکان ١٠٠٪ براندی جیهانی و ئەسڵین — ڕاستەوخۆ لە کۆگای فرۆشگاوە
-                </p>
-              </div>
-              <p className="font-tabular text-xs text-[#F8F7F4]/55">
-                {filteredProducts.length} کاڵا نیشان دەدرێت
-              </p>
-            </div>
-
-            {/* Category Tabs */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveTab('all')}
-                className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === 'all'
-                    ? 'bg-[#D4AF37] text-[#0A0A0B] font-semibold'
-                    : 'border border-white/10 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/40 hover:text-[#F8F7F4]'
-                }`}
-              >
-                هەمووی
-              </button>
-
-              {CATEGORIES.map((cat) => (
-                <button
-                  key={cat.key}
-                  type="button"
-                  onClick={() => setActiveTab(cat.key)}
-                  className={`min-h-[40px] rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    activeTab === cat.key
-                      ? 'bg-[#D4AF37] text-[#0A0A0B] font-semibold'
-                      : 'border border-white/10 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/40 hover:text-[#F8F7F4]'
-                  }`}
-                >
-                  {cat.labelKu}
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setActiveTab('offers')}
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === 'offers'
-                    ? 'bg-[#DC2626] text-[#F8F7F4] font-semibold'
-                    : 'border border-[#DC2626]/40 bg-[#131317] text-[#FCA5A5] hover:border-[#DC2626]'
-                }`}
-              >
-                <Tag className="h-3.5 w-3.5" />
-                <span>داشکاندنەکان</span>
-              </button>
-            </div>
-
-            {/* Search, Brand Filter, Sort & In-Stock Toggle Bar */}
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#F8F7F4]/45" />
-                <input
-                  type="search"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="گەڕان بە ناوی کاڵا، کۆد، یان براند..."
-                  className="w-full min-h-[42px] rounded-lg border border-white/15 bg-[#131317] py-2.5 pr-10 pl-4 text-sm text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:flex lg:items-center">
-                <select
-                  aria-label="فلتەری براند"
-                  value={selectedBrand}
-                  onChange={(e) => setSelectedBrand(e.target.value)}
-                  className="min-h-[42px] rounded-lg border border-white/15 bg-[#131317] px-3.5 py-2.5 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none lg:w-48"
-                >
-                  <option value="all">هەموو براندەکان</option>
-                  {availableBrands.map((brand) => (
-                    <option key={brand} value={brand}>
-                      {brand}
-                    </option>
-                  ))}
-                </select>
-
-                <div className="relative lg:w-48">
-                  <ArrowUpDown className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#D4AF37]/75" />
-                  <select
-                    aria-label="ڕیزکردن"
-                    value={sortBy}
-                    onChange={(e) => setSortBy(e.target.value as SortOption)}
-                    className="w-full min-h-[42px] rounded-lg border border-white/15 bg-[#131317] py-2.5 pr-10 pl-3.5 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  >
-                    <option value="newest">نوێترین کاڵاکان</option>
-                    <option value="discounts">داشکاندنەکان سەرەتا</option>
-                    <option value="price_asc">نرخ: کەم بۆ زۆر</option>
-                    <option value="price_desc">نرخ: زۆر بۆ کەم</option>
-                  </select>
-                </div>
-
+            {/* Subtle Desktop Prev/Next Arrows on Hover */}
+            {activeHeroIndices.length > 1 && (
+              <>
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={inStockOnly}
-                  onClick={() => setInStockOnly((prev) => !prev)}
-                  className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full border px-4 py-2 text-xs font-semibold transition-colors ${
-                    inStockOnly
-                      ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                      : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50 hover:text-[#F8F7F4]'
-                  }`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stepHeroSlide(-1);
+                  }}
+                  aria-label="Previous slide"
+                  className="absolute top-1/2 left-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
                 >
-                  <span
-                    className={`flex h-4 w-4 items-center justify-center rounded-full border ${
-                      inStockOnly
-                        ? 'border-[#0A0A0B]/30 bg-[#0A0A0B] text-[#D4AF37]'
-                        : 'border-white/25 bg-transparent text-transparent'
-                    }`}
-                  >
-                    <Check className="h-2.5 w-2.5" />
-                  </span>
-                  <span>تەنها بەردەستەکان</span>
+                  <ChevronLeft className="h-4 w-4" />
                 </button>
-              </div>
-            </div>
-
-            {/* Shoe Size Filter Pills (Visible exclusively when Shoes tab is active) */}
-            {activeTab === 'shoes' && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-white/10 pt-4">
-                <span className="ml-1 text-xs font-medium text-[#D4AF37]">قەبارەی پێڵاو:</span>
                 <button
                   type="button"
-                  onClick={() => setSelectedShoeSize('all')}
-                  className={`min-h-[38px] shrink-0 whitespace-nowrap rounded-full border px-4 py-1.5 text-xs font-semibold transition-colors ${
-                    selectedShoeSize === 'all'
-                      ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                      : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50 hover:text-[#D4AF37]'
-                  }`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    stepHeroSlide(1);
+                  }}
+                  aria-label="Next slide"
+                  className="absolute top-1/2 right-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
                 >
-                  هەموو قیاسەکان
+                  <ChevronRight className="h-4 w-4" />
                 </button>
-                {dynamicShoeSizes.map((size) => (
-                  <button
-                    key={size}
-                    type="button"
-                    onClick={() => setSelectedShoeSize(size)}
-                    className={`min-h-[38px] min-w-[42px] shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 font-tabular text-xs font-semibold transition-colors ${
-                      selectedShoeSize === size
-                        ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                        : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50 hover:text-[#D4AF37]'
-                    }`}
-                  >
-                    {size}
-                  </button>
-                ))}
-              </div>
+              </>
             )}
           </div>
 
-          {/* 5 Visual Department Showcase Strip */}
-          {activeTab === 'all' && selectedBrand === 'all' && !searchQuery.trim() && !inStockOnly && (
-            <div className="mt-8 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-              {CATEGORIES.map((cat) => (
+          {/* 3 Clean Indicator Dots Centered Below */}
+          {activeHeroIndices.length > 1 && (
+            <div className="mt-2.5 flex items-center justify-center gap-2">
+              {activeHeroIndices.map((idx) => (
                 <button
-                  key={`showcase-${cat.key}`}
+                  key={`hero-dot-${idx}`}
                   type="button"
-                  onClick={() => setActiveTab(cat.key)}
-                  className="group relative overflow-hidden rounded-xl border border-white/10 bg-[#131317] text-right transition-all hover:border-[#D4AF37]/60"
-                >
-                  <div className="aspect-[4/3] w-full overflow-hidden">
-                    <img
-                      src={CATEGORY_SHOWCASE_IMAGES[cat.key]}
-                      alt={cat.labelEn}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      loading="lazy"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#0A0A0B]/90 via-[#0A0A0B]/25 to-transparent" />
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 p-3.5">
-                    <p dir="ltr" className="font-luxury text-xs text-[#D4AF37] text-left">
-                      {cat.labelEn}
-                    </p>
-                    <p className="text-sm font-semibold text-[#F8F7F4]">{cat.labelKu}</p>
-                  </div>
-                </button>
+                  onClick={() => selectHeroSlide(idx)}
+                  aria-label={`Slide ${idx + 1}`}
+                  className={`h-2 rounded-full transition-all duration-200 ${
+                    effectiveSlideIdx === idx
+                      ? 'w-5 bg-[#111111] dark:bg-white'
+                      : 'w-2 bg-[#D4D4D8] hover:bg-[#A1A1AA] dark:bg-[#27272A] dark:hover:bg-[#52525B]'
+                  }`}
+                />
               ))}
             </div>
           )}
+        </section>
 
-          {/* Product Grid States (Strict calm public UX — no raw errors or Admin links) */}
-          <div className="mt-10">
+        {/* Slim Rounded Special Discounts Banner (Shown only when discounted items exist) */}
+        {storeSettings.show_offers_banner !== false && discountedProducts.length > 0 && (
+          <section aria-label={t.specialOffersTitle} className="mt-4 sm:mt-5">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab('offers');
+                scrollToSection('catalog');
+              }}
+              className="group flex w-full items-center justify-between gap-4 rounded-2xl border border-[#E4E4E7] bg-white px-5 py-3.5 text-start shadow-xs transition-all hover:border-[#A1A1AA] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]/60 sm:px-7 sm:py-4"
+            >
+              <div className="flex flex-col gap-0.5 min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h2 className="font-luxury text-base font-bold text-[#111111] dark:text-white sm:text-xl">
+                    {t.specialOffersTitle}
+                  </h2>
+                  {maxDiscountPct > 0 && (
+                    <span
+                      dir="ltr"
+                      className="rounded-full bg-[#DC2626] px-2.5 py-0.5 font-tabular text-[11px] font-bold text-white"
+                    >
+                      {t.upToLabel(maxDiscountPct)}
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-[#71717A] dark:text-[#A1A1AA] truncate">
+                  {t.specialOffersSubtitle} ({formatNumber(discountedProducts.length)})
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3 shrink-0">
+                <div className="hidden items-center gap-2 rounded-xl bg-[#EFEFF1] px-3.5 py-2 dark:bg-[#1C1C21] sm:flex">
+                  <Tag className="h-4 w-4 text-[#111111] dark:text-white" />
+                  <span className="font-tabular text-xs font-bold text-[#111111] dark:text-white">
+                    {formatNumber(discountedProducts.length)} {t.offers}
+                  </span>
+                </div>
+
+                <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-semibold text-white transition-colors group-hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:group-hover:bg-[#E4E4E7] whitespace-nowrap">
+                  <span>{t.viewOffers}</span>
+                  <DirectionChevron className="h-3.5 w-3.5" />
+                </span>
+              </div>
+            </button>
+          </section>
+        )}
+
+        {/* Shop by Category: Mobile Horizontal Swipe Strip + Desktop 3+2 Borderless Split Cards */}
+        {storeSettings.show_categories_section !== false && (
+          <section id="categories" aria-label={t.shopByCategory} className="mt-7 scroll-mt-20 sm:mt-9 md:scroll-mt-28">
+            <div className="mb-4 flex items-center gap-4 sm:mb-5">
+              <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+              <h2 className="font-luxury text-lg font-bold tracking-tight text-[#111111] dark:text-white sm:text-2xl whitespace-nowrap">
+                {t.shopByCategory}
+              </h2>
+              <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+            </div>
+
+            {/* Mobile Horizontal Swipeable Strip */}
+            <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2 snap-x md:hidden">
+              {CATEGORIES.map((cat) => {
+                const isSelected = activeTab === cat.key;
+                const catImg = getResolvedCategoryImage(cat.key, storeSettings);
+
+                return (
+                  <button
+                    key={`cat-mob-${cat.key}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(cat.key);
+                      scrollToSection('catalog');
+                    }}
+                    className={`flex w-[136px] shrink-0 snap-start flex-col items-center overflow-hidden rounded-2xl border bg-white text-center shadow-sm transition-colors dark:bg-[#16161A] ${
+                      isSelected
+                        ? 'border-[#111111] dark:border-white'
+                        : 'border-black/5 dark:border-zinc-800'
+                    }`}
+                  >
+                    <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-t-2xl bg-white dark:bg-[#F4F4F5]">
+                      <img
+                        src={catImg}
+                        alt={getCategoryLabel(cat.key, lang)}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100"
+                      />
+                    </div>
+                    <span className="w-full truncate px-2.5 py-2.5 text-sm font-bold text-[#111111] dark:text-white">
+                      {getCategoryLabel(cat.key, lang)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Desktop Symmetrical 3 + 2 Split Cards */}
+            <div className="hidden md:grid md:grid-cols-6 md:gap-4">
+              {CATEGORIES.map((cat, idx) => {
+                const isSelected = activeTab === cat.key;
+                const catImg = getResolvedCategoryImage(cat.key, storeSettings);
+                const gridSpanClass = idx < 3 ? 'col-span-2' : 'col-span-3';
+
+                return (
+                  <button
+                    key={`cat-desk-${cat.key}`}
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(cat.key);
+                      scrollToSection('catalog');
+                    }}
+                    className={`group flex h-36 items-stretch justify-between overflow-hidden rounded-2xl border bg-white text-start shadow-sm transition-colors dark:bg-[#16161A] ${gridSpanClass} ${
+                      isSelected
+                        ? 'border-[#111111] dark:border-white'
+                        : 'border-black/5 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-600'
+                    }`}
+                  >
+                    <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2.5 px-6">
+                      <span className="truncate text-base font-bold text-[#111111] dark:text-white">
+                        {getCategoryLabel(cat.key, lang)}
+                      </span>
+                      <span className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 bg-white text-[#111111] transition-transform duration-200 group-hover:scale-105 dark:border-zinc-700 dark:bg-[#09090B] dark:text-white">
+                        <DirectionChevron className="h-3.5 w-3.5" />
+                      </span>
+                    </div>
+
+                    <div className="flex h-full w-[55%] shrink-0 items-center justify-center overflow-hidden bg-white dark:bg-[#F4F4F5]">
+                      <img
+                        src={catImg}
+                        alt={getCategoryLabel(cat.key, lang)}
+                        referrerPolicy="no-referrer"
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
+                      />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* New Arrivals Showcase (4 Newest In-Stock Items With Photos, Home View Only) */}
+        {storeSettings.show_new_arrivals !== false &&
+          activeTab === 'all' &&
+          !searchQuery.trim() &&
+          (loading || newArrivalProducts.length > 0) && (
+            <section id="new-arrivals" aria-label={t.newArrivalsTitle} className="mt-7 sm:mt-10">
+              <div className="mb-3 flex items-center gap-4">
+                <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+                <h2 className="font-luxury text-lg font-bold tracking-tight text-[#111111] dark:text-white sm:text-2xl whitespace-nowrap">
+                  {t.newArrivalsTitle}
+                </h2>
+                <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+              </div>
+
+              <div className="mb-4 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => scrollToSection('catalog')}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#52525B] transition-colors hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white whitespace-nowrap"
+                >
+                  <span>{t.viewAll}</span>
+                  <DirectionChevron className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              {loading ? (
+                <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 lg:gap-6">
+                  {Array.from({ length: 4 }).map((_, idx) => (
+                    <div
+                      key={`na-skel-${idx}`}
+                      className="skeleton-shimmer overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white dark:border-[#27272A] dark:bg-[#141417]"
+                    >
+                      <div className="aspect-square w-full bg-white dark:bg-[#F4F4F5]" />
+                      <div className="space-y-2.5 p-2.5 sm:p-3">
+                        <div className="h-4 w-1/2 rounded bg-[#E4E4E7] dark:bg-[#27272A]" />
+                        <div className="h-3 w-3/4 rounded bg-[#E4E4E7] dark:bg-[#27272A]" />
+                        <div className="h-9 w-full rounded-full bg-[#E4E4E7] dark:bg-[#27272A]" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 lg:gap-6">
+                  {newArrivalProducts.map((product) => (
+                    <ProductCard
+                      key={`na-${product.id}`}
+                      product={product}
+                      lang={lang}
+                      isWishlisted={wishlistSet.has(product.id)}
+                      onSelect={setSelectedProduct}
+                      onAddToCart={handleAddToCart}
+                      onToggleWishlist={toggleWishlist}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+        {/* Main 4-Column Product Grid (Centered Line-Flanked Title + Single Slim Filter Button) */}
+        <section id="catalog" className="scroll-mt-20 py-7 sm:py-10 md:scroll-mt-28">
+          <div className="mb-3 flex items-center gap-4">
+            <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+            <h2 className="font-luxury text-lg font-bold tracking-tight text-[#111111] dark:text-white sm:text-2xl whitespace-nowrap">
+              {currentSectionTitle}
+            </h2>
+            <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+          </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-tabular text-xs font-medium text-[#71717A] dark:text-[#A1A1AA] whitespace-nowrap">
+                {t.itemsShown(filteredProducts.length)}
+              </span>
+              {(activeTab !== 'all' || activeFilterCount > 0 || searchQuery.trim()) && (
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:text-white whitespace-nowrap"
+                >
+                  <X className="h-3 w-3" />
+                  <span>{t.clearFilters}</span>
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFilterDrawerOpen(true)}
+              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-white px-4 py-1.5 text-xs font-semibold text-[#111111] transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-white dark:hover:border-white whitespace-nowrap"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>{t.filterShort}</span>
+              {activeFilterCount > 0 && (
+                <span className="font-tabular flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-bold text-white dark:bg-white dark:text-[#09090B]">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* 4-Column Desktop / 2-Column Mobile Grid */}
+          <div className="mt-5">
             {loading ? (
-              <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                {Array.from({ length: 6 }).map((_, idx) => (
+              <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 lg:gap-6">
+                {Array.from({ length: itemsPerPage }).map((_, idx) => (
                   <div
                     key={idx}
-                    className="skeleton-shimmer overflow-hidden rounded-xl border border-white/10 bg-[#131317]"
+                    className="skeleton-shimmer overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white dark:border-[#27272A] dark:bg-[#141417]"
                   >
-                    <div className="aspect-[4/3] bg-[#0E0E11]" />
-                    <div className="space-y-3 p-5">
-                      <div className="h-3 w-1/3 rounded bg-white/10" />
-                      <div className="h-5 w-3/4 rounded bg-white/10" />
-                      <div className="h-8 w-full rounded bg-white/5" />
+                    <div className="aspect-square w-full bg-white dark:bg-[#F4F4F5]" />
+                    <div className="space-y-2.5 p-2.5 sm:p-3">
+                      <div className="h-4 w-1/2 rounded bg-[#E4E4E7] dark:bg-[#27272A]" />
+                      <div className="h-3 w-3/4 rounded bg-[#E4E4E7] dark:bg-[#27272A]" />
+                      <div className="h-9 w-full rounded-full bg-[#E4E4E7] dark:bg-[#27272A]" />
                     </div>
                   </div>
                 ))}
               </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="rounded-2xl border border-[#D4AF37]/20 bg-[#131317] px-6 py-14 text-center">
+              <div className="rounded-2xl border border-[#E4E4E7] bg-white px-6 py-14 text-center dark:border-[#27272A] dark:bg-[#141417]">
                 {products.length > 0 &&
                 (activeTab !== 'all' ||
-                  selectedBrand !== 'all' ||
-                  selectedShoeSize !== 'all' ||
-                  searchQuery.trim() ||
-                  inStockOnly) ? (
+                  activeFilterCount > 0 ||
+                  searchQuery.trim()) ? (
                   <>
-                    <p className="text-lg font-semibold text-[#F8F7F4]">هیچ کاڵایەک بەم فلتەرە نەدۆزرایەوە</p>
-                    <p className="mt-2 text-sm text-[#F8F7F4]/60">
-                      تکایە فلتەرەکان یان وشەی گەڕانەکە بگۆڕە بۆ بینینی کاڵای زیاتر.
+                    <p className="text-base font-bold">{t.emptyFilterTitle}</p>
+                    <p className="mt-1.5 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                      {t.emptyFilterDesc}
                     </p>
                     <button
                       type="button"
-                      onClick={() => {
-                        setActiveTab('all');
-                        setSelectedBrand('all');
-                        setSelectedShoeSize('all');
-                        setSearchQuery('');
-                        setInStockOnly(false);
-                      }}
-                      className="mt-6 rounded-lg border border-[#D4AF37]/40 px-5 py-2.5 text-sm font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10"
+                      onClick={resetAllFilters}
+                      className="mt-5 rounded-full bg-[#111111] px-5 py-2.5 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B]"
                     >
-                      پاککردنەوەی فلتەرەکان
+                      {t.clearFilters}
                     </button>
                   </>
                 ) : (
                   <>
-                    <p className="mx-auto max-w-xl text-base font-medium leading-relaxed text-[#F8F7F4]">
-                      کاڵاکان بەم زووانە لێرە دەبینن — بۆ پرسیار و داواکاری لە واتساپ یان ئینستاگرام
-                      پەیوەندیمان پێوە بکەن
+                    <p className="mx-auto max-w-md text-sm font-medium leading-relaxed">
+                      {t.emptyStoreMsg}
                     </p>
-                    <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+                    <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
                       <a
-                        href={STORE_CONFIG.WHATSAPP_URL}
+                        href={liveWhatsAppUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2 text-xs font-semibold text-[#0A0A0B] transition-colors hover:bg-[#E8CC6D]"
+                        className="inline-flex min-h-[40px] items-center gap-2 rounded-full bg-[#111111] px-5 py-2 text-xs font-semibold text-white dark:bg-white dark:text-[#09090B]"
                       >
                         <MessageCircle className="h-4 w-4" />
-                        <span>پەیوەندی لە واتساپ</span>
+                        <span>{t.whatsappContact}</span>
                       </a>
-                      <InstagramButton label="ئینستاگرام" />
+                      <InstagramButton label={t.instagram} href={liveInstagramUrl} />
                     </div>
                   </>
                 )}
               </div>
             ) : (
               <>
-                <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                  {paginatedProducts.map((product, index) => (
+                <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4 lg:gap-6">
+                  {paginatedProducts.map((product) => (
                     <ProductCard
                       key={product.id}
                       product={product}
-                      index={index}
+                      lang={lang}
+                      isWishlisted={wishlistSet.has(product.id)}
                       onSelect={setSelectedProduct}
                       onAddToCart={handleAddToCart}
+                      onToggleWishlist={toggleWishlist}
                     />
                   ))}
                 </div>
 
-                {/* Luxury Gold Catalog Pagination */}
-                <div className="mt-12 flex flex-col items-center justify-between gap-4 border-t border-white/10 pt-8 sm:flex-row">
-                  <p className="font-tabular text-xs text-[#F8F7F4]/65">
-                    لاپەڕە {formatNumber(safePage)} لە {formatNumber(totalPages)} (کۆی{' '}
-                    {formatNumber(filteredProducts.length)} کاڵا)
-                  </p>
-
-                  {totalPages > 1 && (
-                    <nav aria-label="لاپەڕەبەندی" className="flex flex-wrap items-center justify-center gap-1.5">
+                {/* ONE Sleek Compact Pagination Row (< 1 2 3 >) */}
+                {totalPages > 1 && (
+                  <div className="mt-9 flex justify-center">
+                    <nav
+                      aria-label="Pagination"
+                      className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2 py-1.5 shadow-xs dark:border-[#27272A] dark:bg-[#141417]"
+                    >
                       <button
                         type="button"
                         disabled={safePage <= 1}
                         onClick={() => handlePageChange(safePage - 1)}
-                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/15 bg-[#131317] px-3.5 py-2 text-xs font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={t.prevPage}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-[#111111] transition-colors hover:bg-[#EFEFF1] disabled:cursor-not-allowed disabled:opacity-35 dark:text-white dark:hover:bg-[#27272A]"
                       >
-                        <ChevronRight className="h-3.5 w-3.5" />
-                        <span>پێشوو</span>
+                        {isRtl ? (
+                          <ChevronRight className="h-4 w-4" />
+                        ) : (
+                          <ChevronLeft className="h-4 w-4" />
+                        )}
                       </button>
 
                       {paginationItems.map((item, idx) =>
                         item === 'ellipsis' ? (
                           <span
                             key={`ellipsis-${idx}`}
-                            className="px-2 font-tabular text-xs text-[#F8F7F4]/45"
+                            className="px-1.5 font-tabular text-xs text-[#71717A] dark:text-[#A1A1AA]"
                           >
-                            ...
+                            …
                           </span>
                         ) : (
                           <button
                             key={`page-${item}`}
                             type="button"
                             onClick={() => handlePageChange(item)}
-                            aria-current={item === safePage ? 'page' : undefined}
-                            className={`min-h-[40px] min-w-[40px] shrink-0 rounded-lg border px-3 py-2 font-tabular text-xs font-semibold transition-colors ${
-                              item === safePage
-                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                                : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/50 hover:text-[#D4AF37]'
+                            className={`flex h-8 min-w-[32px] items-center justify-center rounded-full px-2 font-tabular text-xs font-semibold transition-colors ${
+                              safePage === item
+                                ? 'bg-[#111111] text-white dark:bg-white dark:text-[#09090B]'
+                                : 'text-[#52525B] hover:bg-[#EFEFF1] hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:bg-[#27272A] dark:hover:text-white'
                             }`}
                           >
                             {formatNumber(item)}
@@ -913,225 +1256,478 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                         type="button"
                         disabled={safePage >= totalPages}
                         onClick={() => handlePageChange(safePage + 1)}
-                        className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-white/15 bg-[#131317] px-3.5 py-2 text-xs font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:cursor-not-allowed disabled:opacity-40"
+                        aria-label={t.nextPage}
+                        className="flex h-8 w-8 items-center justify-center rounded-full text-[#111111] transition-colors hover:bg-[#EFEFF1] disabled:cursor-not-allowed disabled:opacity-35 dark:text-white dark:hover:bg-[#27272A]"
                       >
-                        <span>دواتر</span>
-                        <ChevronLeft className="h-3.5 w-3.5" />
+                        {isRtl ? (
+                          <ChevronLeft className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
                       </button>
                     </nav>
-                  )}
-                </div>
+                  </div>
+                )}
               </>
             )}
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* About & 3 Honest Trust Pillars Section */}
-      <section id="about" className="border-t border-white/10 bg-[#131317]/40 py-16">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <p className="text-xs font-semibold text-[#D4AF37]">دەربارەی Mustafa Brand</p>
-              <h2 className="mt-2 text-2xl font-bold text-[#F8F7F4] sm:text-3xl">
-                ١٠٠٪ براندی جیهانی و ڕەسەن، بە دڵنیایی تەواو
-              </h2>
-              <p className="mt-4 leading-relaxed text-[#F8F7F4]/75">
-                فرۆشگای Mustafa Brand تایبەتە بە دابینکردنی کاڵا ڕەسەنەکانی براندە جیهانییەکانی
-                پیاوان لە کوردستان. هەموو بەرهەمەکان لە کۆگای فرۆشگاکەدا ئامادەن و بە ڕوونی و
-                ڕاستگۆیی تەواو پێشکەشی کڕیاران دەکرێن.
-              </p>
-            </div>
+      </main>
 
-            <div className="flex justify-center lg:col-span-5 lg:justify-end">
-              <div className="flex items-center gap-5 rounded-2xl border border-[#D4AF37]/25 bg-[#131317] p-5">
-                <img
-                  src="/assets/aistudio/WhatsApp_Image_2026-12-07_at_9.33.50_PM_20122059.jpeg"
-                  alt="Mustafa Brand Emblem"
-                  referrerPolicy="no-referrer"
-                  className="h-20 w-20 rounded-xl border border-white/10 object-cover"
-                />
-                <div>
-                  <p dir="ltr" className="font-luxury text-lg font-semibold text-[#F8F7F4]">
-                    Mustafa Brand
-                  </p>
-                  <p className="mt-1 text-xs text-[#D4AF37]">١٠٠٪ براندی جیهانی و ئەسڵی</p>
-                  <p className="mt-1 text-xs text-[#F8F7F4]/60">{STORE_CONFIG.WORKING_HOURS_KU}</p>
-                </div>
-              </div>
-            </div>
+      {/* Ultra-Slim Theme-Matched Footer */}
+      <footer className="border-t border-zinc-200 bg-white pt-5 pb-6 text-[#111111] dark:border-zinc-800 dark:bg-[#111114] dark:text-white">
+        <div className="mx-auto flex max-w-6xl flex-col items-center px-4 text-center sm:px-6">
+          <StoreLogo size="sm" cacheBust={storeSettings.logo_updated_at} />
+
+          <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span>{liveWorkingHours}</span>
+          </p>
+
+          {/* 3 Sleek Compact Pill Buttons in ONE Horizontal Row */}
+          <div className="mt-3.5 flex w-full max-w-md flex-nowrap items-center justify-center gap-2 sm:gap-2.5">
+            <a
+              href={liveMapsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-white dark:hover:border-white whitespace-nowrap shrink-0 sm:px-4"
+            >
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.mapsShort}</span>
+            </a>
+
+            <a
+              href={liveInstagramUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-white dark:hover:border-white whitespace-nowrap shrink-0 sm:px-4"
+            >
+              <InstagramIcon className="h-3.5 w-3.5 shrink-0" />
+              <span dir="ltr" className="font-latin">Instagram</span>
+            </a>
+
+            <a
+              href={liveWhatsAppUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full bg-[#111111] px-3.5 py-1 text-xs font-semibold text-white transition-colors hover:border-[#27272A] hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7] whitespace-nowrap shrink-0 sm:px-4"
+            >
+              <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.whatsappContact}</span>
+            </a>
           </div>
 
-          {/* 3 Honest Trust / Strategy Pillars */}
-          <div className="mt-10 grid grid-cols-1 gap-5 md:grid-cols-3">
-            <div className="rounded-xl border border-white/10 bg-[#131317] p-6">
-              <ShieldCheck className="h-6 w-6 text-[#D4AF37]" />
-              <h3 className="mt-3 text-base font-bold text-[#F8F7F4]">
-                ١٠٠٪ براندی ڕەسەن و باوەڕپێکراو
-              </h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#F8F7F4]/65">
-                هەموو بەرهەمەکان ئەسڵین و بە دڵنیاییەوە پێشکەش دەکرێن.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/10 bg-[#131317] p-6">
-              <PackageCheck className="h-6 w-6 text-[#D4AF37]" />
-              <h3 className="mt-3 text-base font-bold text-[#F8F7F4]">بەردەستبوونی ڕاستەوخۆ</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#F8F7F4]/65">
-                ژمارەی کاڵاکان ڕاستەوخۆ لەگەڵ کۆگای فرۆشگاکە هاوتان.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/10 bg-[#131317] p-6">
-              <Zap className="h-6 w-6 text-[#D4AF37]" />
-              <h3 className="mt-3 text-base font-bold text-[#F8F7F4]">داواکاری خێرا و گەیاندن</h3>
-              <p className="mt-2 text-sm leading-relaxed text-[#F8F7F4]/65">
-                هەڵبژاردنی ئاسان و ناردنی ڕاستەوخۆ بۆ واتساپ.
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Footer & Contact Section */}
-      <footer
-        id="contact"
-        className={`border-t border-[#D4AF37]/20 bg-[#0A0A0B] pt-14 ${
-          totalCartItems > 0 ? 'pb-24 md:pb-14' : 'pb-14'
-        }`}
-      >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 gap-10 md:grid-cols-3">
-            <div>
-              <StoreLogo size="md" />
-              <p className="mt-4 text-sm leading-relaxed text-[#F8F7F4]/65">
-                فرۆشگای براندە جیهانییە ڕەسەنەکانی پیاوان لە کوردستان — هەموو کاڵاکان ١٠٠٪ Original.
-              </p>
-            </div>
-
-            <div className="space-y-3 text-sm">
-              <h3 className="font-semibold text-[#D4AF37]">کاتەکانی کارکردن و پەیوەندی</h3>
-              <div className="flex items-center gap-2.5 text-[#F8F7F4]/75">
-                <Clock className="h-4 w-4 shrink-0 text-[#D4AF37]" />
-                <span>{STORE_CONFIG.WORKING_HOURS_KU}</span>
-              </div>
-              <div className="flex flex-wrap gap-3 pt-2">
-                <a
-                  href={STORE_CONFIG.WHATSAPP_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#0A0A0B] transition-colors hover:bg-[#E8CC6D]"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  <span>گفتوگۆ لە واتساپ</span>
-                </a>
-
-                <InstagramButton label="ئینستاگرام" />
-
-                <a
-                  href={STORE_CONFIG.FOOTER_MAPS_URL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/15 bg-[#131317] px-4 py-2 text-xs font-medium text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
-                >
-                  <MapPin className="h-4 w-4 text-[#D4AF37]" />
-                  <span>بینینی شوێن لەسەر Google Maps</span>
-                </a>
-              </div>
-            </div>
-
-            <div className="flex flex-col justify-between md:items-end">
-              <div className="text-sm text-[#F8F7F4]/60 md:text-left">
-                <p>© {new Date().getFullYear()} Mustafa Brand</p>
-                <p className="mt-1 text-xs">هەموو مافەکان پارێزراون</p>
-              </div>
-
-              <a
-                href="/admin"
-                onClick={(e) => {
-                  e.preventDefault();
-                  onNavigateAdmin();
-                }}
-                className="mt-6 inline-flex items-center gap-1.5 text-xs text-[#F8F7F4]/35 transition-colors hover:text-[#D4AF37]"
-              >
-                <Lock className="h-3.5 w-3.5" />
-                <span>بەشی بەڕێوەبەر</span>
-              </a>
-            </div>
-          </div>
+          <span
+            dir="ltr"
+            onClick={handleCopyrightTap}
+            className="mt-3.5 select-none font-tabular text-[11px] text-[#71717A] dark:text-[#A1A1AA]"
+          >
+            © 2026 Mustafa Brand
+          </span>
         </div>
       </footer>
 
-      {/* Floating Back-to-Top Gold Button (Safe above mobile sticky cart & opposite left Cart button) */}
-      <button
-        type="button"
-        onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-        aria-label="گەڕانەوە بۆ سەرەوە"
-        className={`fixed right-5 z-40 inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#D4AF37]/70 bg-[#131317]/95 px-4 py-2 text-xs font-semibold text-[#D4AF37] shadow-[0_10px_28px_rgba(0,0,0,0.65)] backdrop-blur-md transition-all duration-200 hover:bg-[#D4AF37] hover:text-[#0A0A0B] ${
-          totalCartItems > 0 ? 'bottom-20 md:bottom-5' : 'bottom-5'
-        } ${
-          showBackToTop
-            ? 'pointer-events-auto translate-y-0 opacity-100'
-            : 'pointer-events-none translate-y-3 opacity-0'
-        }`}
-      >
-        <ArrowUp className="h-3.5 w-3.5" />
-        <span>گەڕانەوە بۆ سەرەوە</span>
-      </button>
+      <MobileBottomBar
+        t={t}
+        totalCartItems={totalCartItems}
+        wishlistCount={wishlistIds.length}
+        onScrollHome={handleScrollHome}
+        onBrowse={handleBrowseCategories}
+        onOpenCart={handleOpenCart}
+        onOpenWishlist={handleOpenWishlist}
+        onOpenSettings={handleOpenMobileSettings}
+      />
 
-      {/* Floating Cart Button (Desktop, or Mobile when cart is empty) */}
-      <button
-        type="button"
-        onClick={() => setIsCartOpen(true)}
-        aria-label="کردنەوەی سەبەتە"
-        className={`fixed bottom-5 left-5 z-40 h-13 w-13 items-center justify-center rounded-full border border-[#D4AF37] bg-[#131317] text-[#F8F7F4] shadow-[0_10px_30px_rgba(0,0,0,0.65)] transition-transform hover:scale-105 active:scale-95 ${
-          totalCartItems > 0 ? 'hidden md:flex' : 'flex'
-        }`}
-      >
-        <ShoppingBag className="h-5 w-5 text-[#D4AF37]" />
-        {totalCartItems > 0 && (
-          <span className="font-tabular absolute -top-1.5 -right-1.5 flex h-6 min-w-[24px] items-center justify-center rounded-full bg-[#DC2626] px-1.5 text-xs font-bold text-[#F8F7F4]">
-            {totalCartItems}
-          </span>
-        )}
-      </button>
+      {/* Filter & Sort Drawer (Bottom sheet on Mobile / Slide-over on Desktop) */}
+      <AnimatePresence>
+        {isFilterDrawerOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsFilterDrawerOpen(false)}
+              className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm"
+            />
 
-      {/* Sticky Mobile Cart Bar */}
-      {totalCartItems > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#D4AF37]/35 bg-[#0A0A0B]/95 px-4 py-2.5 backdrop-blur-md md:hidden">
-          <div className="mx-auto flex max-w-lg items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#D4AF37]/40 bg-[#131317] text-[#D4AF37]">
-                <ShoppingBag className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-[11px] text-[#F8F7F4]/65">
-                  <span className="font-tabular font-bold text-[#F8F7F4]">{totalCartItems}</span> کاڵا لە سەبەتەدا
-                </p>
-                <p dir="ltr" className="font-tabular text-sm font-bold text-[#D4AF37] truncate text-right">
-                  {formatIQD(totalCartAmount)}
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className="min-h-[40px] rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#0A0A0B] transition-colors hover:bg-[#E8CC6D] whitespace-nowrap shrink-0"
+            <motion.aside
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              aria-label={t.filterAndSort}
+              className={`fixed inset-x-0 bottom-0 z-50 flex max-h-[85vh] flex-col rounded-t-3xl border-t border-[#E4E4E7] bg-white text-[#111111] shadow-2xl dark:border-[#27272A] dark:bg-[#141417] dark:text-white md:inset-y-0 md:max-h-none md:w-full md:max-w-sm md:rounded-none md:border-t-0 ${
+                isRtl
+                  ? 'md:left-0 md:right-auto md:border-r'
+                  : 'md:right-0 md:left-auto md:border-l'
+              }`}
             >
-              تەواوکردنی داواکاری
-            </button>
-          </div>
-        </div>
-      )}
+              <div className="flex items-center justify-between border-b border-[#E4E4E7] px-5 py-4 dark:border-[#27272A]">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4" />
+                  <h3 className="text-sm font-bold">{t.filterAndSort}</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsFilterDrawerOpen(false)}
+                  aria-label="Close"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E4E4E7] dark:border-[#27272A]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 space-y-5 overflow-y-auto p-5">
+                {/* Category Selector */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                    {t.categoryLabel}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('all')}
+                      className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                        activeTab === 'all'
+                          ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                          : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                      }`}
+                    >
+                      {t.all}
+                    </button>
+                    {CATEGORIES.map((cat) => (
+                      <button
+                        key={`drawer-cat-${cat.key}`}
+                        type="button"
+                        onClick={() => setActiveTab(cat.key)}
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                          activeTab === cat.key
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {getCategoryLabel(cat.key, lang)}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('offers')}
+                      className={`inline-flex min-h-[34px] items-center gap-1 rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                        activeTab === 'offers'
+                          ? 'border-[#DC2626] bg-[#DC2626] text-white'
+                          : 'border-[#DC2626]/30 bg-[#EFEFF1] text-[#DC2626] dark:bg-[#09090B] dark:text-red-400'
+                      }`}
+                    >
+                      <Tag className="h-3 w-3" />
+                      <span>{t.offers}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Sort Select */}
+                <div>
+                  <label
+                    htmlFor="drawer-sort"
+                    className="mb-2 block text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]"
+                  >
+                    {t.sortLabel}
+                  </label>
+                  <select
+                    id="drawer-sort"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value as SortOption)}
+                    className="min-h-[40px] w-full rounded-xl border border-[#E4E4E7] bg-[#EFEFF1] px-3.5 py-2 text-xs font-medium text-[#111111] focus:border-[#111111] focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="newest">{t.sortNewest}</option>
+                    <option value="discounts">{t.sortDiscounts}</option>
+                    <option value="price_asc">{t.sortPriceAsc}</option>
+                    <option value="price_desc">{t.sortPriceDesc}</option>
+                  </select>
+                </div>
+
+                {/* Brand Select */}
+                <div>
+                  <label
+                    htmlFor="drawer-brand"
+                    className="mb-2 block text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]"
+                  >
+                    {t.brandLabel}
+                  </label>
+                  <select
+                    id="drawer-brand"
+                    value={selectedBrand}
+                    onChange={(e) => setSelectedBrand(e.target.value)}
+                    className="min-h-[40px] w-full rounded-xl border border-[#E4E4E7] bg-[#EFEFF1] px-3.5 py-2 text-xs font-medium text-[#111111] focus:border-[#111111] focus:outline-none dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:focus:border-white"
+                  >
+                    <option value="all">{t.allBrands}</option>
+                    {availableBrands.map((brand) => (
+                      <option key={brand} value={brand}>
+                        {brand}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* In Stock Only Toggle */}
+                <div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={inStockOnly}
+                    onClick={() => setInStockOnly((prev) => !prev)}
+                    className={`flex min-h-[42px] w-full items-center justify-between rounded-xl border px-4 py-2 text-xs font-semibold transition-colors ${
+                      inStockOnly
+                        ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                        : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white'
+                    }`}
+                  >
+                    <span>{t.inStockOnly}</span>
+                    <span
+                      className={`flex h-4 w-4 items-center justify-center rounded-full border ${
+                        inStockOnly
+                          ? 'border-white/40 bg-white text-[#111111] dark:border-[#09090B]/40 dark:bg-[#09090B] dark:text-white'
+                          : 'border-[#A1A1AA] text-transparent'
+                      }`}
+                    >
+                      <Check className="h-3 w-3" />
+                    </span>
+                  </button>
+                </div>
+
+                {/* Shoe Size Pills (when Shoes is selected) */}
+                {activeTab === 'shoes' && (
+                  <div className="border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                    <p className="mb-2.5 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                      {t.shoeSize}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedShoeSize('all')}
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                          selectedShoeSize === 'all'
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {t.allSizes}
+                      </button>
+                      {dynamicShoeSizes.map((size) => (
+                        <button
+                          key={`drawer-sz-${size}`}
+                          type="button"
+                          onClick={() => setSelectedShoeSize(size)}
+                          className={`min-h-[34px] min-w-[38px] rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                            selectedShoeSize === size
+                              ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Perfume Gender & Volume Filters (when Perfume is selected) */}
+                {activeTab === 'perfume' && (
+                  <div className="space-y-4 border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.perfumeGender}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {(
+                          [
+                            { key: 'all', label: t.genderAll },
+                            { key: 'men', label: t.genderMen },
+                            { key: 'women', label: t.genderWomen },
+                            ...(perfumeFiltersMeta.hasUnisex
+                              ? [{ key: 'unisex', label: t.genderUnisex }]
+                              : []),
+                          ] as const
+                        ).map((g) => (
+                          <button
+                            key={`drawer-gender-${g.key}`}
+                            type="button"
+                            onClick={() => setSelectedPerfumeGender(g.key)}
+                            className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                              selectedPerfumeGender === g.key
+                                ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                            }`}
+                          >
+                            {g.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div>
+                      <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.perfumeVolume}
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedPerfumeVolume('all')}
+                          className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                            selectedPerfumeVolume === 'all'
+                              ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {t.allVolumes}
+                        </button>
+                        {perfumeFiltersMeta.volumes.map((vol) => (
+                          <button
+                            key={`drawer-vol-${vol}`}
+                            type="button"
+                            dir="ltr"
+                            onClick={() => setSelectedPerfumeVolume(vol)}
+                            className={`min-h-[34px] rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                              selectedPerfumeVolume === vol
+                                ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                            }`}
+                          >
+                            {vol}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2.5 border-t border-[#E4E4E7] p-4 dark:border-[#27272A]">
+                <button
+                  type="button"
+                  onClick={resetAllFilters}
+                  className="min-h-[42px] rounded-full border border-[#E4E4E7] px-4 py-2 text-xs font-semibold text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:text-[#A1A1AA] dark:hover:text-white"
+                >
+                  {t.clearFilters}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsFilterDrawerOpen(false)}
+                  className="min-h-[42px] flex-1 rounded-full bg-[#111111] px-5 py-2 text-xs font-semibold text-white hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7]"
+                >
+                  {t.applyFilters(filteredProducts.length)}
+                </button>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Mobile Quick Language & Theme Bottom Sheet */}
+      <AnimatePresence>
+        {isMobileSettingsOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsMobileSettingsOpen(false)}
+              className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm md:hidden"
+            />
+            <motion.div
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+              className="fixed inset-x-0 bottom-0 z-50 rounded-t-3xl border-t border-[#E4E4E7] bg-white p-5 text-[#111111] shadow-2xl dark:border-[#27272A] dark:bg-[#141417] dark:text-white md:hidden"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-sm font-bold">{t.settings}</h3>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileSettingsOpen(false)}
+                  aria-label="Close"
+                  className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E4E4E7] dark:border-[#27272A]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 pb-3">
+                <div>
+                  <p className="mb-2 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                    {t.languageLabel}
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {(
+                      [
+                        { code: 'ku', label: 'کوردی' },
+                        { code: 'ar', label: 'عربي' },
+                        { code: 'en', label: 'English' },
+                      ] as const
+                    ).map((item) => (
+                      <button
+                        key={`mob-lang-${item.code}`}
+                        type="button"
+                        onClick={() => setLang(item.code)}
+                        className={`min-h-[40px] rounded-xl border text-xs font-semibold transition-colors ${
+                          lang === item.code
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="mb-2 text-xs font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                    {t.themeLabel}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleThemeToggle('light')}
+                      className={`flex min-h-[40px] items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors ${
+                        theme === 'light'
+                          ? 'border-[#111111] bg-[#111111] text-white'
+                          : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white'
+                      }`}
+                    >
+                      <Sun className="h-4 w-4" />
+                      <span>{t.lightMode}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleThemeToggle('dark')}
+                      className={`flex min-h-[40px] items-center justify-center gap-2 rounded-xl border text-xs font-semibold transition-colors ${
+                        theme === 'dark'
+                          ? 'border-white bg-white text-[#09090B]'
+                          : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white'
+                      }`}
+                    >
+                      <Moon className="h-4 w-4" />
+                      <span>{t.darkMode}</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* Subtle Add-to-Cart Toast */}
       {addedToast && (
         <div
-          dir="ltr"
-          className="fixed bottom-20 left-5 z-40 rounded-lg border border-[#D4AF37]/45 bg-[#131317] px-4 py-2.5 text-xs text-[#F8F7F4] shadow-xl"
+          className={`fixed bottom-20 z-40 rounded-full border border-[#E4E4E7] bg-[#111111] px-4 py-2 text-xs text-white shadow-xl dark:border-[#27272A] dark:bg-white dark:text-[#09090B] md:bottom-6 ${
+            isRtl ? 'left-5' : 'right-5'
+          }`}
         >
-          <span className="font-semibold text-[#D4AF37]">Added:</span> {addedToast}
+          <span className="font-semibold">{t.addedToast}:</span>{' '}
+          <span dir="ltr">{addedToast}</span>
         </div>
       )}
 
@@ -1139,6 +1735,13 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       <ProductModal
         product={selectedProduct}
         allProducts={products}
+        lang={lang}
+        whatsappNumber={storeSettings.whatsapp_number}
+        preselectedSize={
+          activeTab === 'shoes' && selectedShoeSize !== 'all' ? selectedShoeSize : undefined
+        }
+        isWishlisted={selectedProduct ? wishlistSet.has(selectedProduct.id) : false}
+        onToggleWishlist={toggleWishlist}
         onClose={() => {
           setSelectedProduct(null);
           if (window.location.search.includes('code=')) {
@@ -1151,10 +1754,24 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         onAddToCart={handleAddToCart}
       />
 
+      {/* Slide-Over Wishlist Drawer */}
+      <WishlistDrawer
+        isOpen={isWishlistOpen}
+        lang={lang}
+        items={wishlistedProducts}
+        onClose={() => setIsWishlistOpen(false)}
+        onRemove={toggleWishlist}
+        onSelectProduct={setSelectedProduct}
+        onAddToCart={handleAddToCart}
+      />
+
       {/* Slide-Over Cart Drawer */}
       <CartDrawer
         isOpen={isCartOpen}
+        lang={lang}
         items={cart}
+        deliveryFees={storeSettings.delivery_fees}
+        whatsappNumber={storeSettings.whatsapp_number}
         onClose={() => setIsCartOpen(false)}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { getCategoryLabel } from '../lib/format';
+import { getCategoryLabel, SupportedLang } from '../lib/format';
 import { BrandMonogramMark } from './StoreLogo';
 
 interface MonogramImageProps {
@@ -7,6 +7,8 @@ interface MonogramImageProps {
   alt: string;
   brand?: string;
   category?: string;
+  lang?: SupportedLang;
+  fit?: 'cover' | 'contain';
   className?: string;
   imgClassName?: string;
 }
@@ -16,6 +18,8 @@ export function MonogramImage({
   alt,
   brand,
   category,
+  lang = 'ku',
+  fit = 'cover',
   className = '',
   imgClassName = '',
 }: MonogramImageProps) {
@@ -25,35 +29,32 @@ export function MonogramImage({
   if (showFallback) {
     return (
       <div
-        className={`relative flex flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-[#16161B] via-[#101014] to-[#0A0A0B] ${className}`}
+        className={`relative flex flex-col items-center justify-center overflow-hidden bg-[#EFEFF1] dark:bg-[#18181B] ${className}`}
         aria-label={alt}
       >
-        <div
-          className="pointer-events-none absolute inset-0 opacity-20"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 50% 35%, rgba(212, 175, 55, 0.28), transparent 65%)',
-          }}
-        />
-        <div className="relative z-10 flex h-20 w-24 items-center justify-center rounded-xl border border-[#D4AF37]/30 bg-[#0A0A0B]/70 px-3">
-          <BrandMonogramMark className="h-11 w-16 text-[#D4AF37]" />
+        <div className="relative z-10 flex h-16 w-20 items-center justify-center rounded-xl border border-[#E4E4E7] bg-white px-3 dark:border-[#27272A] dark:bg-[#09090B]">
+          <BrandMonogramMark className="h-9 w-12 text-[#111111] dark:text-white" />
         </div>
-        <div className="relative z-10 mt-3 px-3 text-center">
+        <div className="relative z-10 mt-2.5 px-3 text-center">
           {brand && (
             <p
               dir="ltr"
-              className="font-luxury text-xs tracking-[0.2em] uppercase text-[#D4AF37]/85 truncate max-w-[180px]"
+              className="max-w-[160px] truncate font-luxury text-[11px] tracking-[0.18em] uppercase text-[#52525B] dark:text-[#A1A1AA]"
             >
               {brand}
             </p>
           )}
           {category && (
-            <p className="mt-1 text-[11px] text-[#F8F7F4]/45">{getCategoryLabel(category)}</p>
+            <p className="mt-0.5 text-[11px] text-[#71717A] dark:text-[#71717A]">
+              {getCategoryLabel(category, lang)}
+            </p>
           )}
         </div>
       </div>
     );
   }
+
+  const fitClass = fit === 'contain' ? 'object-contain' : 'object-cover';
 
   return (
     <img
@@ -61,8 +62,9 @@ export function MonogramImage({
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
-      className={`h-full w-full object-cover ${imgClassName}`}
+      className={`h-full w-full ${fitClass} ${imgClassName}`}
       loading="lazy"
+      decoding="async"
     />
   );
 }

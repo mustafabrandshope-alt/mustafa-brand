@@ -4,6 +4,7 @@ import { getStoreLogoUrl } from '../lib/supabase';
 interface StoreLogoProps {
   cacheBust?: number;
   size?: 'sm' | 'md' | 'lg';
+  inverse?: boolean;
 }
 
 export function BrandMonogramMark({ className = 'h-7 w-7' }: { className?: string }) {
@@ -14,7 +15,6 @@ export function BrandMonogramMark({ className = 'h-7 w-7' }: { className?: strin
       aria-hidden="true"
       className={className}
     >
-      {/* Interlocked geometric M + B inspired by the Mustafa Brand emblem */}
       <path
         d="M8 66V10H22L42 41L62 10H72V66H60V30L42 56L24 30V66H8Z"
         fill="currentColor"
@@ -27,7 +27,7 @@ export function BrandMonogramMark({ className = 'h-7 w-7' }: { className?: strin
   );
 }
 
-export function StoreLogo({ cacheBust, size = 'md' }: StoreLogoProps) {
+export function StoreLogo({ cacheBust, size = 'md', inverse = false }: StoreLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
   const logoSrc = getStoreLogoUrl(cacheBust);
 
@@ -35,17 +35,19 @@ export function StoreLogo({ cacheBust, size = 'md' }: StoreLogoProps) {
     setImgFailed(false);
   }, [cacheBust]);
 
-  const heightClass = size === 'lg' ? 'h-12' : size === 'sm' ? 'h-8' : 'h-9 sm:h-10';
+  const heightClass = size === 'lg' ? 'h-11' : size === 'sm' ? 'h-7' : 'h-8 sm:h-9';
 
   if (!imgFailed) {
     return (
-      <div className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0">
+      <div className="inline-flex items-center gap-2 whitespace-nowrap shrink-0">
         <img
           src={logoSrc}
           alt="Mustafa Brand"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className={`${heightClass} w-auto max-w-[180px] object-contain`}
+          className={`${heightClass} w-auto max-w-[160px] object-contain ${
+            inverse ? 'brightness-0 invert' : ''
+          }`}
         />
       </div>
     );
@@ -57,14 +59,22 @@ export function StoreLogo({ cacheBust, size = 'md' }: StoreLogoProps) {
       className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0"
     >
       <BrandMonogramMark
-        className={`${size === 'lg' ? 'h-9 w-12' : 'h-7 w-10'} text-[#D4AF37] shrink-0`}
+        className={`${size === 'lg' ? 'h-8 w-11' : 'h-6 w-9'} shrink-0 ${
+          inverse ? 'text-white' : 'text-[#111111] dark:text-white'
+        }`}
       />
       <span
-        className={`font-luxury font-semibold tracking-wider text-[#F8F7F4] ${
-          size === 'lg' ? 'text-2xl' : 'text-lg sm:text-xl'
+        aria-hidden="true"
+        className={`h-5 w-px shrink-0 ${
+          inverse ? 'bg-white/25' : 'bg-[#D4D4D8] dark:bg-[#27272A]'
         }`}
+      />
+      <span
+        className={`font-luxury font-semibold tracking-wide ${
+          inverse ? 'text-white' : 'text-[#111111] dark:text-white'
+        } ${size === 'lg' ? 'text-2xl' : 'text-base sm:text-lg'}`}
       >
-        Mustafa <span className="text-[#D4AF37]">Brand</span>
+        Mustafa Brand
       </span>
     </div>
   );

@@ -1,8 +1,11 @@
 import { CATEGORIES, CategoryKey, Product, ProductSpecs } from '../types/product';
 
-export function formatIQD(amount: number): string {
+export type SupportedLang = 'ku' | 'ar' | 'en';
+
+export function formatIQD(amount: number, lang: SupportedLang = 'ku'): string {
   const safe = Number.isFinite(amount) ? Math.round(amount) : 0;
-  return `${safe.toLocaleString('en-US')} د.ع`;
+  const unit = lang === 'en' ? 'IQD' : lang === 'ar' ? 'د.ع' : 'د.ع';
+  return `${safe.toLocaleString('en-US')} ${unit}`;
 }
 
 export function formatNumber(value: number): string {
@@ -29,10 +32,13 @@ export function getDiscountPercent(price: number, discountPrice?: number | null)
   return Math.round(((price - discountPrice) / price) * 100);
 }
 
-export function getCategoryLabel(category: string): string {
+export function getCategoryLabel(category: string, lang: SupportedLang = 'ku'): string {
   const normalized = normalizeCategory(category);
   const found = CATEGORIES.find((c) => c.key === normalized);
-  return found ? found.labelKu : category || 'گشتی';
+  if (!found) return category || (lang === 'en' ? 'Collection' : 'گشتی');
+  if (lang === 'en') return found.labelEn;
+  if (lang === 'ar') return found.labelAr;
+  return found.labelKu;
 }
 
 export function normalizeCategory(raw: string): CategoryKey {
@@ -45,17 +51,34 @@ export function normalizeCategory(raw: string): CategoryKey {
   return 'clothes';
 }
 
-export function getStockBadge(qty: number): {
+export function getStockBadge(
+  qty: number,
+  lang: SupportedLang = 'ku'
+): {
   label: string;
   tone: 'available' | 'low' | 'out';
 } {
   if (qty <= 0) {
-    return { label: 'نەماوە لە کۆگادا', tone: 'out' };
+    return {
+      label: lang === 'en' ? 'Out of Stock' : lang === 'ar' ? 'نفذت الكمية' : 'نەماوە لە کۆگادا',
+      tone: 'out',
+    };
   }
   if (qty === 1 || qty === 2) {
-    return { label: `تەنها ${qty} دانە ماوە!`, tone: 'low' };
+    return {
+      label:
+        lang === 'en'
+          ? `Only ${qty} left`
+          : lang === 'ar'
+          ? `متبقي ${qty} فقط`
+          : `تەنها ${qty} دانە ماوە`,
+      tone: 'low',
+    };
   }
-  return { label: 'بەردەستە', tone: 'available' };
+  return {
+    label: lang === 'en' ? 'In Stock' : lang === 'ar' ? 'متوفر' : 'بەردەستە',
+    tone: 'available',
+  };
 }
 
 export function parseSizesList(specs?: ProductSpecs | null): string[] {
@@ -71,6 +94,30 @@ export function parseSizesList(specs?: ProductSpecs | null): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+export function normalizePerfumeVolume(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const match = trimmed.match(/^(\d+(?:\.\d+)?)\s*(?:ml)?$/i);
+  if (match) return `${match[1]}ml`;
+  return trimmed;
+}
+
+export function parseVolumeNumber(vol: string): number {
+  const match = vol.match(/(\d+(?:\.\d+)?)/);
+  return match ? parseFloat(match[1]) : Number.MAX_SAFE_INTEGER;
+}
+
+export function sortPerfumeVolumes(volumes: string[]): string[] {
+  const seen = new Map<string, string>();
+  volumes.forEach((v) => {
+    const norm = normalizePerfumeVolume(v);
+    if (!norm) return;
+    const key = norm.toLowerCase();
+    if (!seen.has(key)) seen.set(key, norm);
+  });
+  return Array.from(seen.values()).sort((a, b) => parseVolumeNumber(a) - parseVolumeNumber(b));
 }
 
 const CLOTHES_ORDER = new Map<string, number>([

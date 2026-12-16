@@ -3,7 +3,6 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   X,
   ShoppingBag,
-  ShieldCheck,
   Check,
   AlertTriangle,
   XCircle,
@@ -16,6 +15,7 @@ import {
   Layers,
   Link2,
   Bell,
+  Heart,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -25,15 +25,23 @@ import {
   getStockBadge,
   hasActiveDiscount,
   normalizeCategory,
+  normalizePerfumeVolume,
   parseSizesList,
+  SupportedLang,
 } from '../lib/format';
-import { getOutOfStockNotifyUrl, getProductShareUrl, STORE_CONFIG } from '../lib/supabase';
+import { formatPerfumeGender, TRANSLATIONS } from '../lib/i18n';
+import { getOutOfStockNotifyUrl, getProductShareUrl } from '../lib/supabase';
 import { CategoryKey, Product } from '../types/product';
 import { MonogramImage } from './MonogramImage';
 
 interface ProductModalProps {
   product: Product | null;
   allProducts: Product[];
+  lang: SupportedLang;
+  whatsappNumber?: string;
+  preselectedSize?: string;
+  isWishlisted: boolean;
+  onToggleWishlist: (productId: string) => void;
   onClose: () => void;
   onSelectProduct: (product: Product) => void;
   onAddToCart: (product: Product, selectedSize?: string) => void;
@@ -50,10 +58,16 @@ const COMPLEMENTARY_MAP: Record<CategoryKey, CategoryKey[]> = {
 export function ProductModal({
   product,
   allProducts,
+  lang,
+  whatsappNumber,
+  preselectedSize,
+  isWishlisted,
+  onToggleWishlist,
   onClose,
   onSelectProduct,
   onAddToCart,
 }: ProductModalProps) {
+  const t = TRANSLATIONS[lang];
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<string>('');
@@ -63,10 +77,17 @@ export function ProductModal({
   useEffect(() => {
     setActiveImageIdx(0);
     setIsLightboxOpen(false);
-    setSelectedSize('');
     setSizeError(false);
     setLinkCopied(false);
-  }, [product?.id]);
+
+    if (product && preselectedSize) {
+      const cat = normalizeCategory(product.category);
+      const sizes = cat === 'clothes' || cat === 'shoes' ? parseSizesList(product.specs) : [];
+      setSelectedSize(sizes.includes(preselectedSize) ? preselectedSize : '');
+    } else {
+      setSelectedSize('');
+    }
+  }, [product, preselectedSize]);
 
   useEffect(() => {
     if (!product) return;
@@ -98,9 +119,17 @@ export function ProductModal({
       ? parseSizesList(specs)
       : [];
 
+  const perfumeGenderLabel = specs?.gender ? formatPerfumeGender(specs.gender, lang) : '';
+  const perfumeVolumeLabel = specs?.volume_ml ? normalizePerfumeVolume(specs.volume_ml) : '';
+
   const hasPerfumeNotes = Boolean(
     normalizedCategory === 'perfume' &&
-      (specs?.top_notes || specs?.heart_notes || specs?.base_notes || specs?.season)
+      (specs?.top_notes ||
+        specs?.heart_notes ||
+        specs?.base_notes ||
+        specs?.season ||
+        perfumeGenderLabel ||
+        perfumeVolumeLabel)
   );
 
   const hasWatchSpecs = Boolean(
@@ -163,7 +192,7 @@ export function ProductModal({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.18 }}
           onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 backdrop-blur-sm sm:p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 backdrop-blur-sm sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label={product.name}
@@ -174,23 +203,25 @@ export function ProductModal({
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#D4AF37]/25 bg-[#131317] shadow-2xl"
+            className="relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#E4E4E7] bg-white text-[#111111] shadow-2xl dark:border-[#27272A] dark:bg-[#141417] dark:text-white"
           >
             <button
               type="button"
               onClick={onClose}
-              aria-label="داخستن"
-              className="sticky top-4 left-4 z-20 float-left m-3 flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-[#0A0A0B]/85 text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] md:absolute md:float-none md:m-0"
+              aria-label="Close"
+              className={`sticky top-3 z-20 m-3 flex h-9 w-9 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/95 text-[#111111] shadow-sm transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#09090B]/90 dark:text-white dark:hover:border-white md:absolute md:m-0 ${
+                t.dir === 'rtl' ? 'float-left left-4' : 'float-right right-4'
+              }`}
             >
               <X className="h-4 w-4" />
             </button>
 
             <div className="grid grid-cols-1 md:grid-cols-2">
               {/* Interactive Dual-Image Gallery */}
-              <div className="flex flex-col bg-[#0A0A0B]">
+              <div className="flex flex-col bg-[#EFEFF1] dark:bg-[#09090B]">
                 <div
                   onClick={() => activeSrc && setIsLightboxOpen(true)}
-                  className={`group relative aspect-[4/3] w-full overflow-hidden md:min-h-[380px] ${
+                  className={`group relative aspect-[4/5] w-full overflow-hidden md:aspect-auto md:min-h-[400px] ${
                     activeSrc ? 'cursor-zoom-in' : ''
                   }`}
                 >
@@ -199,12 +230,16 @@ export function ProductModal({
                     alt={product.name}
                     brand={product.brand}
                     category={product.category}
+                    lang={lang}
                     className="h-full w-full transition-transform duration-300 group-hover:scale-[1.02]"
                   />
 
                   {hasActiveDiscount(product) && (
-                    <div className="absolute top-4 right-4 rounded-md bg-[#DC2626] px-3 py-1 text-xs font-semibold text-[#F8F7F4]">
-                      {getDiscountPercent(product.price, product.discount_price)}% داشکاندن
+                    <div
+                      dir="ltr"
+                      className="absolute top-4 left-4 rounded-md bg-[#DC2626] px-2.5 py-1 font-tabular text-xs font-bold text-white"
+                    >
+                      -{getDiscountPercent(product.price, product.discount_price)}%
                     </div>
                   )}
 
@@ -215,32 +250,33 @@ export function ProductModal({
                         e.stopPropagation();
                         setIsLightboxOpen(true);
                       }}
-                      aria-label="گەورەکردنی وێنە"
-                      className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-[#0A0A0B]/75 text-[#F8F7F4] backdrop-blur-sm transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                      aria-label="Zoom image"
+                      className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/90 text-[#111111] backdrop-blur-sm transition-colors hover:bg-white dark:border-[#27272A] dark:bg-[#09090B]/80 dark:text-white dark:hover:border-white"
                     >
                       <ZoomIn className="h-4 w-4" />
                     </button>
                   )}
                 </div>
 
-                {/* Thumbnail Switcher when 2 images exist */}
                 {images.length > 1 && (
-                  <div className="flex items-center gap-2.5 border-t border-white/10 p-3">
+                  <div className="flex items-center gap-2.5 border-t border-[#E4E4E7] bg-white p-3 dark:border-[#27272A] dark:bg-[#141417]">
                     {images.map((imgSrc, idx) => (
                       <button
                         key={imgSrc + idx}
                         type="button"
                         onClick={() => setActiveImageIdx(idx)}
-                        className={`relative h-16 w-20 overflow-hidden rounded-lg border-2 transition-all ${
+                        className={`relative h-16 w-16 overflow-hidden rounded-xl border-2 transition-all ${
                           activeImageIdx === idx
-                            ? 'border-[#D4AF37] shadow-[0_0_12px_rgba(212,175,55,0.3)]'
-                            : 'border-white/10 opacity-65 hover:opacity-100'
+                            ? 'border-[#111111] dark:border-white'
+                            : 'border-transparent opacity-60 hover:opacity-100'
                         }`}
                       >
                         <img
                           src={imgSrc}
                           alt={`${product.name} ${idx + 1}`}
                           referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       </button>
@@ -253,161 +289,199 @@ export function ProductModal({
               <div className="flex flex-col justify-between p-6 md:p-8">
                 <div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#F8F7F4]/60">
-                      <span dir="ltr" className="font-latin font-semibold uppercase tracking-widest text-[#D4AF37]">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                      <span
+                        dir="ltr"
+                        className="font-latin font-semibold uppercase tracking-widest text-[#111111] dark:text-white"
+                      >
                         {product.brand}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{getCategoryLabel(product.category)}</span>
+                      <span>{getCategoryLabel(product.category, lang)}</span>
                       <span aria-hidden="true">·</span>
                       <span dir="ltr" className="font-tabular">
                         {product.code}
                       </span>
                     </div>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const url = getProductShareUrl(product.code);
-                        navigator.clipboard?.writeText(url);
-                        setLinkCopied(true);
-                        window.setTimeout(() => setLinkCopied(false), 2200);
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-[11px] font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] whitespace-nowrap shrink-0"
-                    >
-                      {linkCopied ? (
-                        <>
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          <span className="text-emerald-400">لینک کۆپی کرا!</span>
-                        </>
-                      ) : (
-                        <>
-                          <Link2 className="h-3.5 w-3.5 text-[#D4AF37]" />
-                          <span>🔗 کۆپیکردنی لینکی کاڵا</span>
-                        </>
-                      )}
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => onToggleWishlist(product.id)}
+                        aria-label={isWishlisted ? t.removeFromWishlist : t.addToWishlist}
+                        className={`flex h-8 w-8 items-center justify-center rounded-full border transition-colors ${
+                          isWishlisted
+                            ? 'border-[#DC2626]/30 bg-red-50 text-[#DC2626] dark:bg-red-500/10'
+                            : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#52525B] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:text-white'
+                        }`}
+                      >
+                        <Heart className={`h-3.5 w-3.5 ${isWishlisted ? 'fill-current' : ''}`} />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const url = getProductShareUrl(product.code);
+                          navigator.clipboard?.writeText(url);
+                          setLinkCopied(true);
+                          window.setTimeout(() => setLinkCopied(false), 2200);
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white whitespace-nowrap shrink-0"
+                      >
+                        {linkCopied ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              {t.linkCopied}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            <Link2 className="h-3.5 w-3.5" />
+                            <span>{t.copyLink}</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
 
-                  <h2 dir="ltr" className="mt-3 font-luxury text-2xl font-semibold text-[#F8F7F4] text-left">
+                  <h2
+                    dir="ltr"
+                    className="mt-3 font-latin text-xl font-bold text-[#111111] text-left dark:text-white sm:text-2xl"
+                  >
                     {product.name}
                   </h2>
 
-                  {/* Stock + 100% Original Authenticity */}
-                  <div className="mt-4 flex flex-wrap items-center gap-4 text-sm">
+                  {/* Stock indicator */}
+                  <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
                     {(() => {
-                      const stock = getStockBadge(product.stock_qty);
+                      const stock = getStockBadge(product.stock_qty, lang);
                       return (
                         <span
                           className={`inline-flex items-center gap-1.5 font-medium ${
                             stock.tone === 'available'
-                              ? 'text-emerald-400'
+                              ? 'text-emerald-700 dark:text-emerald-400'
                               : stock.tone === 'low'
-                              ? 'text-amber-400'
-                              : 'text-[#DC2626]'
+                              ? 'text-[#DC2626] dark:text-red-400'
+                              : 'text-[#DC2626] dark:text-red-400'
                           }`}
                         >
-                          {stock.tone === 'available' && <Check className="h-4 w-4" />}
-                          {stock.tone === 'low' && <AlertTriangle className="h-4 w-4" />}
-                          {stock.tone === 'out' && <XCircle className="h-4 w-4" />}
+                          {stock.tone === 'available' && <Check className="h-3.5 w-3.5" />}
+                          {stock.tone === 'low' && <AlertTriangle className="h-3.5 w-3.5" />}
+                          {stock.tone === 'out' && <XCircle className="h-3.5 w-3.5" />}
                           <span>{stock.label}</span>
                         </span>
                       );
                     })()}
-
-                    <span className="inline-flex items-center gap-1.5 text-[#D4AF37]">
-                      <ShieldCheck className="h-4 w-4" />
-                      <span dir="ltr" className="font-latin text-xs font-medium">
-                        {product.quality_note?.trim() &&
-                        !product.quality_note.toLowerCase().includes('master copy')
-                          ? product.quality_note
-                          : '100% Original'}
-                      </span>
-                    </span>
                   </div>
 
-                  {product.barcode && (
-                    <p className="mt-2.5 text-xs text-[#F8F7F4]/45">
-                      بارکۆد:{' '}
-                      <span dir="ltr" className="font-tabular text-[#F8F7F4]/70">
-                        {product.barcode}
-                      </span>
-                    </p>
-                  )}
-
-                  {/* Category-Specific Luxury Displays */}
+                  {/* Perfume Notes + Gender + Volume */}
                   {hasPerfumeNotes && (
-                    <div className="mt-5 rounded-xl border border-[#D4AF37]/25 bg-[#0A0A0B] p-4">
-                      <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-2.5">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#D4AF37]">
+                    <div className="mt-5 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-4 dark:border-[#27272A] dark:bg-[#09090B]">
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E4E4E7] pb-2.5 dark:border-[#27272A]">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#111111] dark:text-white">
                           <Droplets className="h-4 w-4" />
-                          <span>نۆتەکانی بۆن</span>
+                          <span>{t.perfumeNotes}</span>
                         </span>
-                        {specs?.season && (
-                          <span className="inline-flex items-center gap-1 text-xs text-[#F8F7F4]/75">
-                            <SunMedium className="h-3.5 w-3.5 text-[#D4AF37]" />
-                            <span>وەرز: {specs.season}</span>
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                          {perfumeGenderLabel && <span>{perfumeGenderLabel}</span>}
+                          {perfumeGenderLabel && perfumeVolumeLabel && (
+                            <span aria-hidden="true">·</span>
+                          )}
+                          {perfumeVolumeLabel && (
+                            <span dir="ltr" className="font-tabular font-semibold text-[#111111] dark:text-white">
+                              {perfumeVolumeLabel}
+                            </span>
+                          )}
+                          {specs?.season && (
+                            <>
+                              {(perfumeGenderLabel || perfumeVolumeLabel) && (
+                                <span aria-hidden="true">·</span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <SunMedium className="h-3.5 w-3.5" />
+                                <span>{specs.season}</span>
+                              </span>
+                            </>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="mt-3 space-y-2.5 text-xs">
-                        {specs?.top_notes && (
-                          <div className="flex items-start justify-between gap-3">
-                            <span className="shrink-0 text-[#D4AF37]/85">نۆتی سەرەتا</span>
-                            <span dir="ltr" className="font-latin text-left text-[#F8F7F4]/85">
-                              {specs.top_notes}
-                            </span>
-                          </div>
-                        )}
-                        {specs?.heart_notes && (
-                          <div className="flex items-start justify-between gap-3">
-                            <span className="shrink-0 text-[#D4AF37]/85">نۆتی ناوەڕاست</span>
-                            <span dir="ltr" className="font-latin text-left text-[#F8F7F4]/85">
-                              {specs.heart_notes}
-                            </span>
-                          </div>
-                        )}
-                        {specs?.base_notes && (
-                          <div className="flex items-start justify-between gap-3">
-                            <span className="shrink-0 text-[#D4AF37]/85">نۆتی بنچینە</span>
-                            <span dir="ltr" className="font-latin text-left text-[#F8F7F4]/85">
-                              {specs.base_notes}
-                            </span>
-                          </div>
-                        )}
-                      </div>
+                      {(specs?.top_notes || specs?.heart_notes || specs?.base_notes) && (
+                        <div className="mt-3 space-y-2 text-xs">
+                          {specs?.top_notes && (
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="shrink-0 text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.topNotes}
+                              </span>
+                              <span dir="ltr" className="font-latin text-left text-[#111111] dark:text-white">
+                                {specs.top_notes}
+                              </span>
+                            </div>
+                          )}
+                          {specs?.heart_notes && (
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="shrink-0 text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.heartNotes}
+                              </span>
+                              <span dir="ltr" className="font-latin text-left text-[#111111] dark:text-white">
+                                {specs.heart_notes}
+                              </span>
+                            </div>
+                          )}
+                          {specs?.base_notes && (
+                            <div className="flex items-start justify-between gap-3">
+                              <span className="shrink-0 text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.baseNotes}
+                              </span>
+                              <span dir="ltr" className="font-latin text-left text-[#111111] dark:text-white">
+                                {specs.base_notes}
+                              </span>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {(normalizedCategory === 'clothes' || normalizedCategory === 'shoes') &&
                     specs?.material_fit && (
-                      <div className="mt-4 flex items-center gap-2 text-xs text-[#F8F7F4]/80">
-                        <Layers className="h-4 w-4 shrink-0 text-[#D4AF37]" />
-                        <span>قوماش و فیت: {specs.material_fit}</span>
+                      <div className="mt-4 flex items-center gap-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                        <Layers className="h-4 w-4 shrink-0 text-[#111111] dark:text-white" />
+                        <span>
+                          {t.materialFit}: {specs.material_fit}
+                        </span>
                       </div>
                     )}
 
                   {hasWatchSpecs && (
-                    <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl border border-[#D4AF37]/20 bg-[#0A0A0B] p-3.5 text-xs sm:grid-cols-3">
+                    <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-3">
                       {specs?.case_size && (
                         <div>
-                          <span className="block text-[#F8F7F4]/50">قەبارەی قەپاغ</span>
-                          <span dir="ltr" className="font-tabular font-semibold text-[#D4AF37]">
+                          <span className="block text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.caseSize}
+                          </span>
+                          <span dir="ltr" className="font-tabular font-semibold text-[#111111] dark:text-white">
                             {specs.case_size}
                           </span>
                         </div>
                       )}
                       {specs?.strap_type && (
                         <div>
-                          <span className="block text-[#F8F7F4]/50">جۆری قایش</span>
-                          <span className="font-medium text-[#F8F7F4]">{specs.strap_type}</span>
+                          <span className="block text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.strapType}
+                          </span>
+                          <span className="font-medium text-[#111111] dark:text-white">
+                            {specs.strap_type}
+                          </span>
                         </div>
                       )}
                       {specs?.water_resistance && (
                         <div>
-                          <span className="block text-[#F8F7F4]/50">بەرگەگرتنی ئاو</span>
-                          <span dir="ltr" className="font-tabular font-medium text-[#F8F7F4]">
+                          <span className="block text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.waterResistance}
+                          </span>
+                          <span dir="ltr" className="font-tabular font-medium text-[#111111] dark:text-white">
                             {specs.water_resistance}
                           </span>
                         </div>
@@ -416,58 +490,80 @@ export function ProductModal({
                   )}
 
                   {hasCosmeticSpecs && (
-                    <div className="mt-5 space-y-2 rounded-xl border border-[#D4AF37]/20 bg-[#0A0A0B] p-3.5 text-xs">
+                    <div className="mt-5 space-y-2 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
                       {specs?.skin_type && (
                         <div className="flex items-center gap-2">
-                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
-                          <span className="text-[#F8F7F4]/60">جۆری پێست:</span>
-                          <span className="font-medium text-[#F8F7F4]">{specs.skin_type}</span>
+                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#111111] dark:text-white" />
+                          <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.skinType}:
+                          </span>
+                          <span className="font-medium text-[#111111] dark:text-white">
+                            {specs.skin_type}
+                          </span>
                         </div>
                       )}
                       {specs?.usage_guide && (
                         <div className="flex items-start gap-2">
-                          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#D4AF37]" />
-                          <span className="text-[#F8F7F4]/80 leading-relaxed">{specs.usage_guide}</span>
+                          <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111] dark:text-white" />
+                          <span className="leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+                            {specs.usage_guide}
+                          </span>
                         </div>
                       )}
                     </div>
                   )}
 
-                  <div className="mt-4 border-t border-white/10 pt-4">
-                    <p className="text-sm leading-relaxed text-[#F8F7F4]/75">
-                      {product.description?.trim()
-                        ? product.description
-                        : 'بەرهەمێکی ١٠٠٪ ڕەسەن و ئەسڵیی براندی جیهانی لە کۆگای Mustafa Brand — بە دڵنیایی تەواو پێشکەش دەکرێت.'}
-                    </p>
-                  </div>
+                  {product.description?.trim() && (
+                    <div className="mt-4 border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                      <p className="text-sm leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
+                        {product.description}
+                      </p>
+                    </div>
+                  )}
                 </div>
 
                 {/* Price, Size Selection & Add to Cart */}
-                <div className="mt-6 border-t border-white/10 pt-5">
+                <div className="mt-6 border-t border-[#E4E4E7] pt-5 dark:border-[#27272A]">
                   <div className="flex items-baseline justify-between gap-4">
                     <div>
-                      <span className="block text-xs text-[#F8F7F4]/50">نرخ</span>
+                      <span className="block text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                        {t.priceLabel}
+                      </span>
                       {hasActiveDiscount(product) ? (
                         <div className="mt-1 flex flex-wrap items-baseline gap-3">
-                          <span dir="ltr" className="font-tabular text-2xl font-bold text-[#D4AF37]">
-                            {formatIQD(product.discount_price as number)}
+                          <span
+                            dir="ltr"
+                            className="font-tabular text-2xl font-bold text-[#111111] dark:text-white"
+                          >
+                            {formatIQD(product.discount_price as number, lang)}
                           </span>
-                          <span dir="ltr" className="font-tabular text-sm text-[#F8F7F4]/45 line-through">
-                            {formatIQD(product.price)}
+                          <span
+                            dir="ltr"
+                            className="font-tabular text-sm text-[#71717A] line-through dark:text-[#A1A1AA]/70"
+                          >
+                            {formatIQD(product.price, lang)}
                           </span>
                         </div>
                       ) : (
-                        <span dir="ltr" className="mt-1 block font-tabular text-2xl font-bold text-[#F8F7F4]">
-                          {formatIQD(product.price)}
+                        <span
+                          dir="ltr"
+                          className="mt-1 block font-tabular text-2xl font-bold text-[#111111] dark:text-white"
+                        >
+                          {formatIQD(product.price, lang)}
                         </span>
                       )}
                     </div>
 
                     {hasActiveDiscount(product) && (
-                      <div className="text-left">
-                        <span className="block text-xs text-[#F8F7F4]/50">پاشەکەوت</span>
-                        <span dir="ltr" className="font-tabular text-sm font-semibold text-emerald-400">
-                          {formatIQD(product.price - (product.discount_price as number))}
+                      <div className="text-end">
+                        <span className="block text-xs text-[#71717A] dark:text-[#A1A1AA]">
+                          {t.savingsLabel}
+                        </span>
+                        <span
+                          dir="ltr"
+                          className="font-tabular text-sm font-semibold text-emerald-700 dark:text-emerald-400"
+                        >
+                          {formatIQD(product.price - (product.discount_price as number), lang)}
                         </span>
                       </div>
                     )}
@@ -477,12 +573,15 @@ export function ProductModal({
                   {availableSizes.length > 0 && (
                     <div className="mt-5">
                       <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#F8F7F4]/85">
-                          قەبارە هەڵبژێرە *
+                        <span className="text-xs font-semibold text-[#111111] dark:text-white">
+                          {t.selectSize}
                         </span>
                         {selectedSize && (
-                          <span dir="ltr" className="font-tabular text-xs font-semibold text-[#D4AF37]">
-                            Selected: {selectedSize}
+                          <span
+                            dir="ltr"
+                            className="font-tabular text-xs font-semibold text-[#111111] dark:text-white"
+                          >
+                            {selectedSize}
                           </span>
                         )}
                       </div>
@@ -496,10 +595,10 @@ export function ProductModal({
                               setSizeError(false);
                             }}
                             dir="ltr"
-                            className={`min-h-[40px] min-w-[48px] rounded-lg border px-3 py-1.5 font-tabular text-xs font-semibold transition-all ${
+                            className={`min-h-[40px] min-w-[46px] rounded-xl border px-3 py-1.5 font-tabular text-xs font-semibold transition-all ${
                               selectedSize === sz
-                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                                : 'border-white/15 bg-[#0A0A0B] text-[#F8F7F4] hover:border-[#D4AF37]/60'
+                                ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#111111] hover:border-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:border-[#A1A1AA]'
                             }`}
                           >
                             {sz}
@@ -507,8 +606,8 @@ export function ProductModal({
                         ))}
                       </div>
                       {sizeError && (
-                        <p className="mt-2 text-xs text-[#FCA5A5]">
-                          تکایە سەرەتا قەبارەیەک هەڵبژێرە پێش زیادکردن بۆ سەبەتە.
+                        <p className="mt-2 text-xs text-[#DC2626] dark:text-red-400">
+                          {t.selectSizeRequired}
                         </p>
                       )}
                     </div>
@@ -518,25 +617,25 @@ export function ProductModal({
                     type="button"
                     disabled={product.stock_qty <= 0}
                     onClick={handleAddClick}
-                    className={`mt-5 flex w-full min-h-[46px] items-center justify-center gap-2 rounded-lg px-6 py-3 text-sm font-semibold transition-all ${
+                    className={`mt-5 flex w-full min-h-[46px] items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-all ${
                       product.stock_qty <= 0
-                        ? 'cursor-not-allowed border border-white/10 bg-white/5 text-[#F8F7F4]/35'
-                        : 'bg-[#D4AF37] text-[#0A0A0B] hover:bg-[#E8CC6D]'
+                        ? 'cursor-not-allowed border border-[#E4E4E7] bg-[#F4F4F5] text-[#71717A] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]/40'
+                        : 'bg-[#111111] text-white hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7]'
                     }`}
                   >
                     <ShoppingBag className="h-4 w-4" />
-                    <span>{product.stock_qty <= 0 ? 'نەماوە لە کۆگادا' : 'زیادکردن بۆ سەبەتە'}</span>
+                    <span>{product.stock_qty <= 0 ? t.outOfStock : t.addToCart}</span>
                   </button>
 
                   {product.stock_qty <= 0 && (
                     <a
-                      href={getOutOfStockNotifyUrl(product.name, product.code)}
+                      href={getOutOfStockNotifyUrl(product.name, product.code, whatsappNumber)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-3 flex w-full min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#D4AF37]/45 bg-[#0A0A0B] px-5 py-2.5 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]"
+                      className="mt-3 flex w-full min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-5 py-2.5 text-xs font-semibold text-[#111111] transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:border-white"
                     >
                       <Bell className="h-4 w-4" />
-                      <span>🔔 پرسیار / ئاگادارکردنەوە لە واتساپ</span>
+                      <span>{t.notifyWhatsapp}</span>
                     </a>
                   )}
                 </div>
@@ -545,13 +644,12 @@ export function ProductModal({
 
             {/* Complete the Look Section */}
             {completeTheLook.length > 0 && (
-              <div className="border-t border-white/10 bg-[#0A0A0B]/70 px-6 py-5 md:px-8">
-                <div className="flex items-center justify-between gap-4">
-                  <h3 className="text-sm font-bold text-[#D4AF37]">ستایلەکەت تەواو بکە</h3>
-                  <span className="text-xs text-[#F8F7F4]/50">بەرهەمە تەواوکەرە بەردەستەکان</span>
-                </div>
+              <div className="border-t border-[#E4E4E7] bg-[#F4F4F5] px-6 py-5 dark:border-[#27272A] dark:bg-[#09090B] md:px-8">
+                <h3 className="text-sm font-bold text-[#111111] dark:text-white">
+                  {t.completeLook}
+                </h3>
 
-                <div className="mt-3.5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
                   {completeTheLook.map((item) => {
                     const itemCat = normalizeCategory(item.category);
                     const itemSizes =
@@ -563,25 +661,35 @@ export function ProductModal({
                       <div
                         key={item.id}
                         onClick={() => onSelectProduct(item)}
-                        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-white/10 bg-[#131317] p-2.5 transition-colors hover:border-[#D4AF37]/55"
+                        className="group flex cursor-pointer items-center gap-3 rounded-xl border border-[#E4E4E7] bg-white p-2.5 transition-colors hover:border-[#A1A1AA] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]"
                       >
-                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#0A0A0B]">
+                        <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#EFEFF1] dark:bg-[#09090B]">
                           <MonogramImage
                             src={item.image_url}
                             alt={item.name}
                             brand={item.brand}
+                            lang={lang}
                             className="h-full w-full"
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p dir="ltr" className="font-latin text-[11px] text-[#D4AF37] truncate text-left">
+                          <p
+                            dir="ltr"
+                            className="truncate font-latin text-[11px] text-[#71717A] text-left dark:text-[#A1A1AA]"
+                          >
                             {item.brand}
                           </p>
-                          <p dir="ltr" className="font-latin text-xs font-semibold text-[#F8F7F4] truncate text-left">
+                          <p
+                            dir="ltr"
+                            className="truncate font-latin text-xs font-semibold text-[#111111] text-left dark:text-white"
+                          >
                             {item.name}
                           </p>
-                          <p dir="ltr" className="mt-0.5 font-tabular text-xs text-[#F8F7F4]/80 text-left">
-                            {formatIQD(getEffectivePrice(item))}
+                          <p
+                            dir="ltr"
+                            className="mt-0.5 font-tabular text-xs font-medium text-[#52525B] text-left dark:text-[#A1A1AA]"
+                          >
+                            {formatIQD(getEffectivePrice(item), lang)}
                           </p>
                         </div>
                         <button
@@ -594,8 +702,8 @@ export function ProductModal({
                               onAddToCart(item);
                             }
                           }}
-                          aria-label={`زیادکردنی ${item.name} بۆ سەبەتە`}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]"
+                          aria-label={t.addToCart}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#111111] text-white transition-colors hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7]"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
@@ -616,8 +724,8 @@ export function ProductModal({
               <button
                 type="button"
                 onClick={() => setIsLightboxOpen(false)}
-                aria-label="داخستنی زووم"
-                className="absolute top-5 left-5 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-[#131317] text-[#F8F7F4] hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                aria-label="Close zoom"
+                className="absolute top-5 left-5 flex h-11 w-11 items-center justify-center rounded-full border border-[#27272A] bg-[#141417] text-white hover:border-white"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -625,6 +733,7 @@ export function ProductModal({
                 src={activeSrc}
                 alt={product.name}
                 referrerPolicy="no-referrer"
+                decoding="async"
                 onClick={(e) => e.stopPropagation()}
                 className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain"
               />

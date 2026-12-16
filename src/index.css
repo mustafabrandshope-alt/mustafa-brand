@@ -1,8 +1,9 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
   --color-obsidian: #0A0A0B;
-  --color-charcoal: #131317;
+  --color-charcoal: #141417;
   --color-gold: #D4AF37;
   --color-gold-light: #E8CC6D;
   --color-ivory: #F8F7F4;
@@ -17,8 +18,13 @@
 @layer base {
   html {
     font-family: var(--font-kurdish);
-    background-color: #0A0A0B;
-    color: #F8F7F4;
+    background-color: #F5F5F7;
+    color: #111111;
+  }
+
+  html.dark {
+    background-color: #09090B;
+    color: #FFFFFF;
   }
 
   h1, h2, h3 {
@@ -37,6 +43,15 @@
 .font-tabular {
   font-family: var(--font-mono-tabular);
   font-variant-numeric: tabular-nums;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
 @keyframes mustafaSlowScroll {
@@ -78,10 +93,19 @@
   background: linear-gradient(
     110deg,
     transparent 20%,
-    rgba(212, 175, 55, 0.1) 50%,
+    rgba(17, 17, 17, 0.06) 50%,
     transparent 80%
   );
   animation: gold-shimmer 1.6s infinite;
+}
+
+.dark .skeleton-shimmer::after {
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.08) 50%,
+    transparent 80%
+  );
 }
 
 @media (prefers-reduced-motion: reduce) {

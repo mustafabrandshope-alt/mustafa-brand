@@ -100,7 +100,6 @@ export async function uploadProductImage(
 }
 
 export async function uploadStoreLogo(file: File): Promise<string> {
-  // Compress to max 600px @ 0.9 WebP while preserving alpha transparency
   const webpBlob = await compressImageToWebP(file, 600, 0.9);
 
   const { error: uploadError } = await supabase.storage
@@ -123,7 +122,6 @@ export async function uploadStoreLogo(file: File): Promise<string> {
 }
 
 export async function uploadHeroBanner(file: File): Promise<string> {
-  // Compress to max 1600px @ 0.85 WebP for crisp Hero display
   const webpBlob = await compressImageToWebP(file, 1600, 0.85);
 
   const { error: uploadError } = await supabase.storage
@@ -145,6 +143,60 @@ export async function uploadHeroBanner(file: File): Promise<string> {
   return `${data.publicUrl}?v=${Date.now()}`;
 }
 
+export async function uploadHeroSlide(file: File, slideIndex: 1 | 2 | 3): Promise<string> {
+  const webpBlob = await compressImageToWebP(file, 1600, 0.85);
+  const path = STORE_CONFIG.HERO_SLIDE_PATHS[slideIndex];
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .upload(path, webpBlob, {
+      contentType: 'image/webp',
+      cacheControl: '60',
+      upsert: true,
+    });
+
+  if (uploadError) {
+    throw new Error(`هەڵە لە بارکردنی سلایدی ${slideIndex}: ${uploadError.message}`);
+  }
+
+  const { data } = supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .getPublicUrl(path);
+
+  return `${data.publicUrl}?v=${Date.now()}`;
+}
+
+export async function uploadCategoryImage(
+  file: File,
+  category: 'clothes' | 'shoes' | 'perfume' | 'watch' | 'cosmetic'
+): Promise<string> {
+  const webpBlob = await compressImageToWebP(file, 900, 0.85);
+  const path = STORE_CONFIG.CATEGORY_IMAGE_PATHS[category];
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .upload(path, webpBlob, {
+      contentType: 'image/webp',
+      cacheControl: '60',
+      upsert: true,
+    });
+
+  if (uploadError) {
+    throw new Error(`هەڵە لە بارکردنی وێنەی بەش: ${uploadError.message}`);
+  }
+
+  const { data } = supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .getPublicUrl(path);
+
+  return `${data.publicUrl}?v=${Date.now()}`;
+}
+
+export async function removeBrandAsset(path: string): Promise<void> {
+  if (!path) return;
+  await supabase.storage.from(STORE_CONFIG.STORAGE_BUCKET).remove([path]);
+}
+
 export async function removeProductImageIfOwned(imageUrl?: string | null): Promise<void> {
   if (!imageUrl) return;
   const marker = `/storage/v1/object/public/${STORE_CONFIG.STORAGE_BUCKET}/`;
@@ -152,11 +204,14 @@ export async function removeProductImageIfOwned(imageUrl?: string | null): Promi
   if (idx === -1) return;
 
   const storagePath = decodeURIComponent(imageUrl.slice(idx + marker.length).split('?')[0]);
-  if (
-    !storagePath ||
-    storagePath === STORE_CONFIG.LOGO_STORAGE_PATH ||
-    storagePath === STORE_CONFIG.HERO_STORAGE_PATH
-  ) {
+  const protectedPaths: string[] = [
+    STORE_CONFIG.LOGO_STORAGE_PATH,
+    STORE_CONFIG.HERO_STORAGE_PATH,
+    ...Object.values(STORE_CONFIG.HERO_SLIDE_PATHS),
+    ...Object.values(STORE_CONFIG.CATEGORY_IMAGE_PATHS),
+  ];
+
+  if (!storagePath || protectedPaths.includes(storagePath)) {
     return;
   }
 
