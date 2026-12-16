@@ -19,6 +19,7 @@ import {
   getDiscountPercent,
   getEffectivePrice,
   hasActiveDiscount,
+  matchesProductSearch,
   normalizeCategory,
   normalizePerfumeVolume,
   parseSizesList,
@@ -458,9 +459,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }
       }
 
-      if (q) {
-        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
+      if (q && !matchesProductSearch(p, q)) {
+        return false;
       }
 
       return true;
@@ -618,6 +618,21 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setIsMobileSearchOpen((prev) => !prev);
   }, []);
 
+  const handleCloseMobileSearch = useCallback(() => {
+    setIsMobileSearchOpen(false);
+  }, []);
+
+  const handleViewAllSearchResults = useCallback(() => {
+    setActiveTab('all');
+    setSelectedBrand('all');
+    setSelectedShoeSize('all');
+    setSelectedPerfumeGender('all');
+    setSelectedPerfumeVolume('all');
+    setInStockOnly(false);
+    setIsMobileSearchOpen(false);
+    scrollToSection('catalog');
+  }, [scrollToSection]);
+
   const handleCycleLang = useCallback(() => {
     setLang((prev) => (prev === 'ku' ? 'ar' : prev === 'ar' ? 'en' : 'ku'));
   }, []);
@@ -741,14 +756,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         wishlistCount={wishlistIds.length}
         totalCartItems={totalCartItems}
         logoUpdatedAt={storeSettings.logo_updated_at}
+        products={products}
         onSearchChange={setSearchQuery}
         onToggleMobileSearch={handleToggleMobileSearch}
+        onCloseMobileSearch={handleCloseMobileSearch}
         onSetLang={setLang}
         onCycleLang={handleCycleLang}
         onToggleTheme={handleHeaderThemeToggle}
         onOpenWishlist={handleOpenWishlist}
         onOpenCart={handleOpenCart}
         onSelectTab={handleSelectHeaderTab}
+        onSelectProduct={setSelectedProduct}
+        onViewAllResults={handleViewAllSearchResults}
       />
 
       <main className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-[108px]">

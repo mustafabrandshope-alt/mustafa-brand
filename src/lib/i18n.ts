@@ -22,6 +22,7 @@ export interface StorefrontCopy {
   viewOffers: string;
   newArrivalsTitle: string;
   viewAll: string;
+  viewAllResults: (count: number | string) => string;
   collectionTitle: string;
   itemsShown: (count: number) => string;
   filterAndSort: string;
@@ -155,6 +156,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     viewOffers: 'بینینی ئۆفەرەکان',
     newArrivalsTitle: 'نوێترین کاڵاکان',
     viewAll: 'بینینی هەمووی',
+    viewAllResults: (count) => `بینینی هەموو ئەنجامەکان (${count})`,
     collectionTitle: 'کۆڵێکشنی کاڵاکان',
     itemsShown: (count) => `${count} کاڵا`,
     filterAndSort: 'فلتەر و ڕیزکردن',
@@ -298,6 +300,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     viewOffers: 'عرض التخفيضات',
     newArrivalsTitle: 'وصل حديثاً',
     viewAll: 'عرض الكل',
+    viewAllResults: (count) => `عرض كل النتائج (${count})`,
     collectionTitle: 'مجموعة المنتجات',
     itemsShown: (count) => `${count} منتج`,
     filterAndSort: 'تصفية وترتيب',
@@ -441,6 +444,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     viewOffers: 'Shop Now',
     newArrivalsTitle: 'New Arrivals',
     viewAll: 'View All',
+    viewAllResults: (count) => `View all results (${count})`,
     collectionTitle: 'Collection',
     itemsShown: (count) => `${count} items`,
     filterAndSort: 'Filter & Sort',

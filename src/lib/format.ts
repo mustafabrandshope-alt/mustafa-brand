@@ -174,3 +174,34 @@ export const CATEGORY_SHOWCASE_IMAGES: Record<CategoryKey, string> = {
   watch: '/src/assets/images/luxury_swiss_watch_1796746358362.jpg',
   cosmetic: '/src/assets/images/luxury_mens_cosmetics_1796746359284.jpg',
 };
+
+export function matchesProductSearch(product: Product, query: string): boolean {
+  const trimmed = query.trim().toLowerCase();
+  if (!trimmed) return true;
+
+  const terms = trimmed.split(/\s+/).filter(Boolean);
+  if (terms.length === 0) return true;
+
+  const sizesText = parseSizesList(product.specs).join(' ');
+  const rawVol = product.specs?.volume_ml || '';
+  const normVol = normalizePerfumeVolume(rawVol);
+
+  const haystack = [
+    product.name,
+    product.brand,
+    product.code,
+    product.barcode || '',
+    product.category,
+    getCategoryLabel(product.category, 'ku'),
+    getCategoryLabel(product.category, 'ar'),
+    getCategoryLabel(product.category, 'en'),
+    sizesText,
+    rawVol,
+    normVol,
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  return terms.every((term) => haystack.includes(term));
+}
+
