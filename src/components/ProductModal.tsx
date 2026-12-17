@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   X,
@@ -8,6 +8,8 @@ import {
   XCircle,
   Plus,
   ZoomIn,
+  ChevronLeft,
+  ChevronRight,
   Sparkles,
   Droplets,
   SunMedium,
@@ -69,16 +71,22 @@ export function ProductModal({
 }: ProductModalProps) {
   const t = TRANSLATIONS[lang];
   const [activeImageIdx, setActiveImageIdx] = useState(0);
+  const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [sizeError, setSizeError] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const didSwipeRef = useRef(false);
 
   useEffect(() => {
     setActiveImageIdx(0);
+    setDragOffsetX(0);
     setIsLightboxOpen(false);
     setSizeError(false);
     setLinkCopied(false);
+    touchStartRef.current = null;
+    didSwipeRef.current = false;
 
     if (product && preselectedSize) {
       const cat = normalizeCategory(product.category);
@@ -217,30 +225,154 @@ export function ProductModal({
             </button>
 
             <div className="grid grid-cols-1 md:grid-cols-2">
-              {/* Interactive Dual-Image Gallery */}
-              <div className="flex flex-col bg-[#EFEFF1] dark:bg-[#09090B]">
+              {/* Interactive Dual-Image Touch-Swipe Gallery (Always LTR & Centered Contain) */}
+              <div className="flex flex-col bg-white dark:bg-[#141417]">
                 <div
-                  onClick={() => activeSrc && setIsLightboxOpen(true)}
-                  className={`group relative aspect-[4/5] w-full overflow-hidden md:aspect-auto md:min-h-[400px] ${
+                  dir="ltr"
+                  onClick={() => {
+                    if (didSwipeRef.current) {
+                      didSwipeRef.current = false;
+                      return;
+                    }
+                    if (activeSrc) setIsLightboxOpen(true);
+                  }}
+                  onTouchStart={(e) => {
+                    if (images.length <= 1) return;
+                    const touch = e.touches[0];
+                    if (!touch) return;
+                    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+                    didSwipeRef.current = false;
+                  }}
+                  onTouchMove={(e) => {
+                    if (images.length <= 1 || !touchStartRef.current) return;
+                    const touch = e.touches[0];
+                    if (!touch) return;
+                    const dx = touch.clientX - touchStartRef.current.x;
+                    const dy = touch.clientY - touchStartRef.current.y;
+                    if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+                      const atLeftEdge = activeImageIdx === 0 && dx > 0;
+                      const atRightEdge = activeImageIdx === images.length - 1 && dx < 0;
+                      const damped = atLeftEdge || atRightEdge ? dx * 0.25 : dx;
+                      setDragOffsetX(Math.max(-160, Math.min(160, damped)));
+                    }
+                  }}
+                  onTouchEnd={(e) => {
+                    if (images.length <= 1 || !touchStartRef.current) return;
+                    const touch = e.changedTouches[0];
+                    const dx = touch ? touch.clientX - touchStartRef.current.x : 0;
+                    const dy = touch ? touch.clientY - touchStartRef.current.y : 0;
+                    if (Math.abs(dx) > 36 && Math.abs(dx) > Math.abs(dy)) {
+                      didSwipeRef.current = true;
+                      if (dx < 0 && activeImageIdx < images.length - 1) {
+                        setActiveImageIdx((prev) => prev + 1);
+                      } else if (dx > 0 && activeImageIdx > 0) {
+                        setActiveImageIdx((prev) => prev - 1);
+                      }
+                    }
+                    touchStartRef.current = null;
+                    setDragOffsetX(0);
+                  }}
+                  onTouchCancel={() => {
+                    touchStartRef.current = null;
+                    setDragOffsetX(0);
+                  }}
+                  className={`touch-pan-y relative flex aspect-square w-full max-h-[380px] select-none items-center justify-center overflow-hidden bg-white dark:bg-[#F4F4F5] sm:aspect-[4/3] ${
                     activeSrc ? 'cursor-zoom-in' : ''
                   }`}
                 >
-                  <MonogramImage
-                    src={activeSrc}
-                    alt={product.name}
-                    brand={product.brand}
-                    category={product.category}
-                    lang={lang}
-                    className="h-full w-full transition-transform duration-300 group-hover:scale-[1.02]"
-                  />
+                  {images.length > 0 ? (
+                    <div
+                      style={{
+                        transform: `translate3d(calc(-${activeImageIdx * 100}% + ${dragOffsetX}px), 0, 0)`,
+                      }}
+                      className={`flex h-full w-full ${
+                        dragOffsetX === 0 ? 'transition-transform duration-300 ease-out' : ''
+                      }`}
+                    >
+                      {images.map((imgSrc, idx) => (
+                        <div
+                          key={`${imgSrc}-${idx}`}
+                          className="flex h-full w-full shrink-0 items-center justify-center"
+                        >
+                          <MonogramImage
+                            src={imgSrc}
+                            alt={`${product.name}${images.length > 1 ? ` - ${idx + 1}` : ''}`}
+                            brand={product.brand}
+                            category={product.category}
+                            lang={lang}
+                            fit="contain"
+                            className="h-full w-full"
+                            imgClassName="mx-auto h-full w-full object-contain p-3 brightness-[1.06] mix-blend-multiply dark:brightness-100"
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <MonogramImage
+                      src={null}
+                      alt={product.name}
+                      brand={product.brand}
+                      category={product.category}
+                      lang={lang}
+                      fit="contain"
+                      className="h-full w-full"
+                    />
+                  )}
 
                   {hasActiveDiscount(product) && (
                     <div
                       dir="ltr"
-                      className="absolute top-4 left-4 rounded-md bg-[#DC2626] px-2.5 py-1 font-tabular text-xs font-bold text-white"
+                      className="pointer-events-none absolute top-4 left-4 z-10 rounded-md bg-[#DC2626] px-2.5 py-1 font-tabular text-xs font-bold text-white shadow-sm"
                     >
                       -{getDiscountPercent(product.price, product.discount_price)}%
                     </div>
+                  )}
+
+                  {images.length > 1 && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveImageIdx((prev) => (prev - 1 + images.length) % images.length);
+                        }}
+                        aria-label="Previous image"
+                        className="absolute top-1/2 left-2.5 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/90 text-[#111111] shadow-sm transition-colors hover:bg-white dark:border-[#27272A] dark:bg-[#141417]/90 dark:text-white dark:hover:border-white"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setActiveImageIdx((prev) => (prev + 1) % images.length);
+                        }}
+                        aria-label="Next image"
+                        className="absolute top-1/2 right-2.5 z-10 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/90 text-[#111111] shadow-sm transition-colors hover:bg-white dark:border-[#27272A] dark:bg-[#141417]/90 dark:text-white dark:hover:border-white"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+
+                      <div className="absolute bottom-3 left-1/2 z-10 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-[#E4E4E7]/80 bg-white/90 px-2.5 py-1 shadow-xs dark:border-[#27272A] dark:bg-[#141417]/85">
+                        {images.map((_, idx) => (
+                          <button
+                            key={`modal-dot-${idx}`}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveImageIdx(idx);
+                            }}
+                            aria-label={`Image ${idx + 1}`}
+                            className={`h-1.5 rounded-full transition-all ${
+                              activeImageIdx === idx
+                                ? 'w-4 bg-[#111111] dark:bg-white'
+                                : 'w-1.5 bg-[#111111]/30 hover:bg-[#111111]/60 dark:bg-white/35 dark:hover:bg-white/70'
+                            }`}
+                          />
+                        ))}
+                      </div>
+                    </>
                   )}
 
                   {activeSrc && (
@@ -251,7 +383,7 @@ export function ProductModal({
                         setIsLightboxOpen(true);
                       }}
                       aria-label="Zoom image"
-                      className="absolute bottom-3 right-3 flex h-9 w-9 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/90 text-[#111111] backdrop-blur-sm transition-colors hover:bg-white dark:border-[#27272A] dark:bg-[#09090B]/80 dark:text-white dark:hover:border-white"
+                      className="absolute bottom-3 right-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-[#E4E4E7] bg-white/90 text-[#111111] shadow-sm transition-colors hover:bg-white dark:border-[#27272A] dark:bg-[#141417]/90 dark:text-white dark:hover:border-white"
                     >
                       <ZoomIn className="h-4 w-4" />
                     </button>
@@ -259,16 +391,19 @@ export function ProductModal({
                 </div>
 
                 {images.length > 1 && (
-                  <div className="flex items-center gap-2.5 border-t border-[#E4E4E7] bg-white p-3 dark:border-[#27272A] dark:bg-[#141417]">
+                  <div
+                    dir="ltr"
+                    className="flex items-center justify-center gap-2.5 border-t border-[#E4E4E7] bg-white p-3 dark:border-[#27272A] dark:bg-[#141417]"
+                  >
                     {images.map((imgSrc, idx) => (
                       <button
                         key={imgSrc + idx}
                         type="button"
                         onClick={() => setActiveImageIdx(idx)}
-                        className={`relative h-16 w-16 overflow-hidden rounded-xl border-2 transition-all ${
+                        className={`relative h-16 w-16 overflow-hidden rounded-xl border-2 bg-white p-1 transition-all dark:bg-[#F4F4F5] ${
                           activeImageIdx === idx
                             ? 'border-[#111111] dark:border-white'
-                            : 'border-transparent opacity-60 hover:opacity-100'
+                            : 'border-[#E4E4E7] opacity-65 hover:opacity-100 dark:border-[#27272A]'
                         }`}
                       >
                         <img
@@ -277,7 +412,7 @@ export function ProductModal({
                           referrerPolicy="no-referrer"
                           loading="lazy"
                           decoding="async"
-                          className="h-full w-full object-cover"
+                          className="h-full w-full object-contain brightness-[1.06] mix-blend-multiply dark:brightness-100"
                         />
                       </button>
                     ))}
