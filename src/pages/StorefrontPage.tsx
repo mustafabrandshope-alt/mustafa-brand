@@ -37,11 +37,12 @@ import {
 import {
   DEFAULT_STORE_SETTINGS,
   fetchStoreSettings,
+  getCachedStoreSettings,
   getResolvedCategoryImage,
+  resolveHeroSlideUrls,
 } from '../lib/storeSettings';
 import {
   buildWhatsAppUrl,
-  getHeroSlideUrl,
   HERO_SLIDE_FALLBACKS,
   STORE_CONFIG,
   supabase,
@@ -138,9 +139,17 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     }
   };
 
+  const [initialCachedSettings] = useState<StoreSettingsData | null>(() =>
+    getCachedStoreSettings()
+  );
   const [products, setProducts] = useState<Product[]>([]);
   const [loading, setLoading] = useState(true);
-  const [storeSettings, setStoreSettings] = useState<StoreSettingsData>(DEFAULT_STORE_SETTINGS);
+  const [storeSettings, setStoreSettings] = useState<StoreSettingsData>(
+    () => initialCachedSettings ?? DEFAULT_STORE_SETTINGS
+  );
+  const [isLoadingSettings, setIsLoadingSettings] = useState<boolean>(
+    () => initialCachedSettings === null
+  );
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
@@ -157,11 +166,9 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [heroSlideDir, setHeroSlideDir] = useState<1 | -1>(1);
   const [heroInteractionTick, setHeroInteractionTick] = useState(0);
   const [heroDragX, setHeroDragX] = useState(0);
-  const [heroSlideUrls, setHeroSlideUrls] = useState<[string, string, string]>(() => [
-    getHeroSlideUrl(1),
-    getHeroSlideUrl(2),
-    getHeroSlideUrl(3),
-  ]);
+  const [heroSlideUrls, setHeroSlideUrls] = useState<[string, string, string]>(() =>
+    initialCachedSettings ? resolveHeroSlideUrls(initialCachedSettings) : ['', '', '']
+  );
   const [isHeroPaused, setIsHeroPaused] = useState(false);
   const heroTouchStartRef = useRef<{ x: number; y: number } | null>(null);
   const heroDidSwipeRef = useRef(false);
@@ -230,41 +237,53 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
 
     const loadInitialData = async () => {
       setLoading(true);
-      try {
-        const [productsRes, settingsRes] = await Promise.all([
-          supabase
+
+      const settingsPromise = fetchStoreSettings()
+        .then((settingsRes) => {
+          if (cancelled) return;
+          setStoreSettings((prev) =>
+            JSON.stringify(prev) === JSON.stringify(settingsRes) ? prev : settingsRes
+          );
+          const resolvedSlides = resolveHeroSlideUrls(settingsRes);
+          setHeroSlideUrls((prev) =>
+            prev[0] === resolvedSlides[0] &&
+            prev[1] === resolvedSlides[1] &&
+            prev[2] === resolvedSlides[2]
+              ? prev
+              : resolvedSlides
+          );
+          if (!hasExplicitThemeChoice && settingsRes.default_theme) {
+            setTheme(settingsRes.default_theme);
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setIsLoadingSettings(false);
+        });
+
+      const productsPromise = (async () => {
+        try {
+          const productsRes = await supabase
             .from(STORE_CONFIG.PRODUCTS_TABLE)
             .select(
               'id, name, code, barcode, category, brand, stock_qty, price, discount_price, quality_note, description, image_url, image_url_2, specs, is_active, created_at, updated_at'
             )
             .eq('is_active', true)
-            .order('created_at', { ascending: false }),
-          fetchStoreSettings(),
-        ]);
+            .order('created_at', { ascending: false });
 
-        if (!cancelled) {
+          if (cancelled) return;
           if (!productsRes.error && productsRes.data) {
             setProducts((productsRes.data as Product[]) || []);
           } else {
             setProducts([]);
           }
-
-          setStoreSettings(settingsRes);
-          setHeroSlideUrls([
-            getHeroSlideUrl(1, settingsRes.hero_updated_at?.[1]),
-            getHeroSlideUrl(2, settingsRes.hero_updated_at?.[2]),
-            getHeroSlideUrl(3, settingsRes.hero_updated_at?.[3]),
-          ]);
-
-          if (!hasExplicitThemeChoice && settingsRes.default_theme) {
-            setTheme(settingsRes.default_theme);
-          }
+        } catch {
+          if (!cancelled) setProducts([]);
+        } finally {
+          if (!cancelled) setLoading(false);
         }
-      } catch {
-        if (!cancelled) setProducts([]);
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
+      })();
+
+      await Promise.all([settingsPromise, productsPromise]);
     };
 
     loadInitialData();
@@ -755,6 +774,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         isMobileSearchOpen={isMobileSearchOpen}
         wishlistCount={wishlistIds.length}
         totalCartItems={totalCartItems}
+        logoUrl={storeSettings.logo_url}
         logoUpdatedAt={storeSettings.logo_updated_at}
         products={products}
         onSearchChange={setSearchQuery}
@@ -820,77 +840,83 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               setIsHeroPaused(false);
             }}
             className={`touch-pan-y group relative aspect-[16/10] w-full max-h-[480px] select-none overflow-hidden rounded-2xl border border-[#E4E4E7] bg-[#EFEFF1] sm:aspect-[16/9] md:aspect-[2.1/1] dark:border-[#27272A] dark:bg-[#141417] ${
-              hasSlideLink ? 'cursor-pointer' : ''
+              !isLoadingSettings && hasSlideLink ? 'cursor-pointer' : ''
             }`}
           >
-            <motion.div
-              animate={{ x: heroDragX }}
-              transition={{ duration: heroDragX === 0 ? 0.22 : 0, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute inset-0"
-            >
-              <AnimatePresence mode="wait" custom={heroSlideDir}>
+            {isLoadingSettings ? (
+              <div className="h-full w-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />
+            ) : (
+              <>
                 <motion.div
-                  key={`hero-slide-${effectiveSlideIdx}`}
-                  custom={heroSlideDir}
-                  initial={{ opacity: 0.45, x: heroSlideDir * 28 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0.45, x: heroSlideDir * -28 }}
-                  transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                  animate={{ x: heroDragX }}
+                  transition={{ duration: heroDragX === 0 ? 0.22 : 0, ease: [0.16, 1, 0.3, 1] }}
                   className="absolute inset-0"
                 >
-                  <img
-                    src={heroSlideUrls[effectiveSlideIdx]}
-                    alt={`Mustafa Brand Banner ${activeSlideNum}`}
-                    referrerPolicy="no-referrer"
-                    draggable={false}
-                    decoding="async"
-                    onError={() => handleSlideImageError(effectiveSlideIdx)}
-                    className="h-full w-full object-cover object-center"
-                  />
+                  <AnimatePresence mode="wait" custom={heroSlideDir}>
+                    <motion.div
+                      key={`hero-slide-${effectiveSlideIdx}`}
+                      custom={heroSlideDir}
+                      initial={{ opacity: 0.45, x: heroSlideDir * 28 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      exit={{ opacity: 0.45, x: heroSlideDir * -28 }}
+                      transition={{ duration: 0.36, ease: [0.16, 1, 0.3, 1] }}
+                      className="absolute inset-0"
+                    >
+                      <img
+                        src={heroSlideUrls[effectiveSlideIdx]}
+                        alt={`Mustafa Brand Banner ${activeSlideNum}`}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        decoding="async"
+                        onError={() => handleSlideImageError(effectiveSlideIdx)}
+                        className="h-full w-full object-cover object-center"
+                      />
+                    </motion.div>
+                  </AnimatePresence>
                 </motion.div>
-              </AnimatePresence>
-            </motion.div>
 
-            {/* Optional Subtle Caption ONLY if explicitly entered in /admin */}
-            {activeSlideMeta?.caption?.trim() && (
-              <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4">
-                <span className="rounded-full bg-[#111111]/85 px-3.5 py-1 text-[11px] font-medium text-white">
-                  {activeSlideMeta.caption.trim()}
-                </span>
-              </div>
-            )}
+                {/* Optional Subtle Caption ONLY if explicitly entered in /admin */}
+                {activeSlideMeta?.caption?.trim() && (
+                  <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-4">
+                    <span className="rounded-full bg-[#111111]/85 px-3.5 py-1 text-[11px] font-medium text-white">
+                      {activeSlideMeta.caption.trim()}
+                    </span>
+                  </div>
+                )}
 
-            {/* Subtle Desktop Prev/Next Arrows on Hover */}
-            {activeHeroIndices.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    stepHeroSlide(-1);
-                  }}
-                  aria-label="Previous slide"
-                  className="absolute top-1/2 left-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
-                >
-                  <ChevronLeft className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    stepHeroSlide(1);
-                  }}
-                  aria-label="Next slide"
-                  className="absolute top-1/2 right-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
-                >
-                  <ChevronRight className="h-4 w-4" />
-                </button>
+                {/* Subtle Desktop Prev/Next Arrows on Hover */}
+                {activeHeroIndices.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepHeroSlide(-1);
+                      }}
+                      aria-label="Previous slide"
+                      className="absolute top-1/2 left-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        stepHeroSlide(1);
+                      }}
+                      aria-label="Next slide"
+                      className="absolute top-1/2 right-3 z-10 hidden h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-[#111111] opacity-0 transition-all group-hover:opacity-100 hover:bg-white sm:flex dark:bg-[#111114]/95 dark:text-white dark:hover:bg-[#111114]"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
               </>
             )}
           </div>
 
           {/* 3 Clean Indicator Dots Centered Below */}
-          {activeHeroIndices.length > 1 && (
+          {!isLoadingSettings && activeHeroIndices.length > 1 && (
             <div className="mt-2.5 flex items-center justify-center gap-2">
               {activeHeroIndices.map((idx) => (
                 <button
@@ -988,14 +1014,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     }`}
                   >
                     <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-t-2xl bg-white dark:bg-[#F4F4F5]">
-                      <img
-                        src={catImg}
-                        alt={getCategoryLabel(cat.key, lang)}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100"
-                      />
+                      {isLoadingSettings ? (
+                        <div className="h-full w-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />
+                      ) : (
+                        <img
+                          src={catImg}
+                          alt={getCategoryLabel(cat.key, lang)}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100"
+                        />
+                      )}
                     </div>
                     <span className="w-full truncate px-2.5 py-2.5 text-sm font-bold text-[#111111] dark:text-white">
                       {getCategoryLabel(cat.key, lang)}
@@ -1036,14 +1066,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     </div>
 
                     <div className="flex h-full w-[55%] shrink-0 items-center justify-center overflow-hidden bg-white dark:bg-[#F4F4F5]">
-                      <img
-                        src={catImg}
-                        alt={getCategoryLabel(cat.key, lang)}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        decoding="async"
-                        className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
-                      />
+                      {isLoadingSettings ? (
+                        <div className="h-full w-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />
+                      ) : (
+                        <img
+                          src={catImg}
+                          alt={getCategoryLabel(cat.key, lang)}
+                          referrerPolicy="no-referrer"
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
+                        />
+                      )}
                     </div>
                   </button>
                 );
@@ -1297,7 +1331,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       {/* Ultra-Slim Theme-Matched Footer */}
       <footer className="border-t border-zinc-200 bg-white pt-5 pb-6 text-[#111111] dark:border-zinc-800 dark:bg-[#111114] dark:text-white">
         <div className="mx-auto flex max-w-6xl flex-col items-center px-4 text-center sm:px-6">
-          <StoreLogo size="sm" cacheBust={storeSettings.logo_updated_at} />
+          <StoreLogo
+            size="sm"
+            logoUrl={storeSettings.logo_url}
+            cacheBust={storeSettings.logo_updated_at}
+          />
 
           <p className="mt-2 flex items-center justify-center gap-1.5 text-xs text-[#52525B] dark:text-[#A1A1AA]">
             <Clock className="h-3.5 w-3.5 shrink-0" />

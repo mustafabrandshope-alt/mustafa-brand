@@ -150,6 +150,7 @@ export interface HeroSlideSetting {
   caption?: string;
   link_category?: 'none' | 'all' | 'offers' | CategoryKey;
   disabled?: boolean;
+  image_url?: string;
 }
 
 export interface StoreSettingsData {
@@ -165,6 +166,7 @@ export interface StoreSettingsData {
     3?: HeroSlideSetting;
   };
   cat_images?: Partial<Record<CategoryKey, string>>;
+  logo_url?: string;
   whatsapp_number?: string;
   instagram_url?: string;
   maps_url?: string;

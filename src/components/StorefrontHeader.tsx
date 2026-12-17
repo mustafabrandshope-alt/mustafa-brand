@@ -36,6 +36,7 @@ interface StorefrontHeaderProps {
   isMobileSearchOpen: boolean;
   wishlistCount: number;
   totalCartItems: number;
+  logoUrl?: string;
   logoUpdatedAt?: number;
   products: Product[];
   onSearchChange: (value: string) => void;
@@ -270,6 +271,7 @@ export const StorefrontHeader = memo(function StorefrontHeader({
   isMobileSearchOpen,
   wishlistCount,
   totalCartItems,
+  logoUrl,
   logoUpdatedAt,
   products,
   onSearchChange,
@@ -425,7 +427,7 @@ export const StorefrontHeader = memo(function StorefrontHeader({
           }}
           className="justify-self-center whitespace-nowrap shrink-0"
         >
-          <StoreLogo size="md" cacheBust={logoUpdatedAt} />
+          <StoreLogo size="md" logoUrl={logoUrl} cacheBust={logoUpdatedAt} />
         </a>
 
         {/* End Zone: Lang Switcher, Theme Toggle, Wishlist, Cart */}

@@ -391,10 +391,14 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     setUploadingLogo(true);
     setSettingsError(null);
     try {
-      await uploadStoreLogo(file);
+      const publicUrl = await uploadStoreLogo(file);
       const now = Date.now();
       setLogoCacheBust(now);
-      const nextSettings: StoreSettingsData = { ...storeSettings, logo_updated_at: now };
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        logo_url: publicUrl,
+        logo_updated_at: now,
+      };
       setStoreSettings(nextSettings);
       await saveStoreSettings(nextSettings).catch(() => undefined);
       showToast('لۆگۆی فرۆشگا بە سەرکەوتوویی نوێکرایەوە');
@@ -414,12 +418,19 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     setUploadingSlide(slideIndex);
     setSettingsError(null);
     try {
-      await uploadHeroSlide(file, slideIndex);
+      const publicUrl = await uploadHeroSlide(file, slideIndex);
       const now = Date.now();
       setHeroSlideFallbacks((prev) => ({ ...prev, [slideIndex]: false }));
       setHeroSlideCacheBusts((prev) => ({ ...prev, [slideIndex]: now }));
       const nextSettings: StoreSettingsData = {
         ...storeSettings,
+        hero_slides: {
+          ...(storeSettings.hero_slides || {}),
+          [slideIndex]: {
+            ...(storeSettings.hero_slides?.[slideIndex] || {}),
+            image_url: publicUrl,
+          },
+        },
         hero_updated_at: {
           ...(storeSettings.hero_updated_at || {}),
           [slideIndex]: now,
@@ -443,8 +454,14 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       setHeroSlideFallbacks((prev) => ({ ...prev, [slideIndex]: true }));
       const nextHeroUpdatedAt = { ...(storeSettings.hero_updated_at || {}) };
       delete nextHeroUpdatedAt[slideIndex];
+      const nextSlideMeta = { ...(storeSettings.hero_slides?.[slideIndex] || {}) };
+      delete nextSlideMeta.image_url;
       const nextSettings: StoreSettingsData = {
         ...storeSettings,
+        hero_slides: {
+          ...(storeSettings.hero_slides || {}),
+          [slideIndex]: nextSlideMeta,
+        },
         hero_updated_at: nextHeroUpdatedAt,
       };
       setStoreSettings(nextSettings);

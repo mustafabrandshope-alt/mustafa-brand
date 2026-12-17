@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { getStoreLogoUrl } from '../lib/supabase';
 
 interface StoreLogoProps {
+  logoUrl?: string | null;
   cacheBust?: number;
   size?: 'sm' | 'md' | 'lg';
   inverse?: boolean;
@@ -27,13 +28,13 @@ export function BrandMonogramMark({ className = 'h-7 w-7' }: { className?: strin
   );
 }
 
-export function StoreLogo({ cacheBust, size = 'md', inverse = false }: StoreLogoProps) {
+export function StoreLogo({ logoUrl, cacheBust, size = 'md', inverse = false }: StoreLogoProps) {
   const [imgFailed, setImgFailed] = useState(false);
-  const logoSrc = getStoreLogoUrl(cacheBust);
+  const logoSrc = logoUrl?.trim() || getStoreLogoUrl(cacheBust);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [cacheBust]);
+  }, [logoUrl, cacheBust]);
 
   const heightClass = size === 'lg' ? 'h-11' : size === 'sm' ? 'h-7' : 'h-8 sm:h-9';
 

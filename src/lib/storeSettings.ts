@@ -1,10 +1,12 @@
 import { CATEGORY_SHOWCASE_IMAGES } from './format';
-import { STORE_CONFIG, supabase } from './supabase';
+import { getHeroSlideUrl, STORE_CONFIG, supabase } from './supabase';
 import {
   CITY_DELIVERY_OPTIONS,
   CategoryKey,
   StoreSettingsData,
 } from '../types/product';
+
+export const SETTINGS_CACHE_KEY = 'mustafa_settings_cache';
 
 export function buildDefaultDeliveryFees(): Record<string, number> {
   const fees: Record<string, number> = {};
@@ -68,6 +70,26 @@ export function mergeStoreSettings(raw?: StoreSettingsData | null): StoreSetting
   };
 }
 
+export function getCachedStoreSettings(): StoreSettingsData | null {
+  try {
+    const raw = localStorage.getItem(SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StoreSettingsData | null;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return mergeStoreSettings(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function setCachedStoreSettings(settings: StoreSettingsData): void {
+  try {
+    localStorage.setItem(SETTINGS_CACHE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore localStorage quota/privacy errors
+  }
+}
+
 export async function fetchStoreSettings(): Promise<StoreSettingsData> {
   try {
     const { data, error } = await supabase
@@ -76,13 +98,19 @@ export async function fetchStoreSettings(): Promise<StoreSettingsData> {
       .eq('id', 1)
       .maybeSingle();
 
-    if (error || !data) {
+    if (error) {
+      return getCachedStoreSettings() ?? mergeStoreSettings(null);
+    }
+
+    if (!data) {
       return mergeStoreSettings(null);
     }
 
-    return mergeStoreSettings((data as { data?: StoreSettingsData }).data);
+    const merged = mergeStoreSettings((data as { data?: StoreSettingsData }).data);
+    setCachedStoreSettings(merged);
+    return merged;
   } catch {
-    return mergeStoreSettings(null);
+    return getCachedStoreSettings() ?? mergeStoreSettings(null);
   }
 }
 
@@ -101,6 +129,8 @@ export async function saveStoreSettings(settings: StoreSettingsData): Promise<vo
   if (error) {
     throw error;
   }
+
+  setCachedStoreSettings(mergeStoreSettings(settings));
 }
 
 export function getResolvedCategoryImage(
@@ -110,3 +140,15 @@ export function getResolvedCategoryImage(
   const custom = settings?.cat_images?.[category]?.trim();
   return custom || CATEGORY_SHOWCASE_IMAGES[category];
 }
+
+export function resolveHeroSlideUrls(
+  settings?: StoreSettingsData | null
+): [string, string, string] {
+  const resolveOne = (idx: 1 | 2 | 3): string => {
+    const explicitUrl = settings?.hero_slides?.[idx]?.image_url?.trim();
+    if (explicitUrl) return explicitUrl;
+    return getHeroSlideUrl(idx, settings?.hero_updated_at?.[idx]);
+  };
+  return [resolveOne(1), resolveOne(2), resolveOne(3)];
+}
+

@@ -177,7 +177,7 @@ export function StoreSettingsTab({
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-[#0A0A0B] p-4">
             <div className="flex h-16 min-w-[140px] items-center justify-center rounded-lg border border-white/10 bg-[#131317] px-4 py-2">
-              <StoreLogo cacheBust={logoCacheBust} size="sm" />
+              <StoreLogo logoUrl={settings.logo_url} cacheBust={logoCacheBust} size="sm" />
             </div>
 
             <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#131317] px-4 py-2 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
@@ -349,7 +349,8 @@ export function StoreSettingsTab({
             const slideSetting = settings.hero_slides?.[slideIdx] || {};
             const previewSrc = heroSlideFallbacks[slideIdx]
               ? HERO_SLIDE_FALLBACKS[slideIdx]
-              : getHeroSlideUrl(slideIdx, heroSlideCacheBusts[slideIdx]);
+              : slideSetting.image_url?.trim() ||
+                getHeroSlideUrl(slideIdx, heroSlideCacheBusts[slideIdx]);
 
             return (
               <div
