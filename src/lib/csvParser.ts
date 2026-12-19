@@ -1,11 +1,10 @@
-import { CategoryKey } from '../types/product';
 import { normalizeCategory } from './format';
 
 export interface ParsedPosRow {
   code: string;
   name: string;
   barcode: string | null;
-  category: CategoryKey;
+  category: string;
   brand: string;
   stock_qty: number;
   price: number;

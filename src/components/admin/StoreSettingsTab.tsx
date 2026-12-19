@@ -1,8 +1,12 @@
+import { useState } from 'react';
 import {
   AlertCircle,
+  ArrowDown,
+  ArrowUp,
   Camera,
   Check,
   Copy,
+  FolderPlus,
   Image as ImageIcon,
   Loader2,
   MapPin,
@@ -11,17 +15,19 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
+  Trash2,
   Truck,
+  X,
 } from 'lucide-react';
-import { formatNumber } from '../../lib/format';
-import { getResolvedCategoryImage } from '../../lib/storeSettings';
+import { formatNumber, slugifyCategoryKey } from '../../lib/format';
+import { getResolvedCategories, getResolvedCategoryImage } from '../../lib/storeSettings';
 import { getHeroSlideUrl, HERO_SLIDE_FALLBACKS } from '../../lib/supabase';
 import {
   CATEGORIES,
   CITY_DELIVERY_OPTIONS,
-  CategoryKey,
   HeroSlideSetting,
   SeasonalEffectMode,
+  StoreCategory,
   StoreSettingsData,
 } from '../../types/product';
 import { StoreLogo } from '../StoreLogo';
@@ -44,9 +50,10 @@ interface StoreSettingsTabProps {
   uploadingSlide: 1 | 2 | 3 | null;
   onUploadHeroSlide: (slideIndex: 1 | 2 | 3, file: File) => void;
   onResetHeroSlide: (slideIndex: 1 | 2 | 3) => void;
-  uploadingCategory: CategoryKey | null;
-  onUploadCategoryImage: (category: CategoryKey, file: File) => void;
-  onResetCategoryImage: (category: CategoryKey) => void;
+  uploadingCategory: string | null;
+  onUploadCategoryImage: (categoryKey: string, file: File) => void;
+  onResetCategoryImage: (categoryKey: string) => void;
+  onAddCategory: (category: StoreCategory, imageFile?: File) => Promise<boolean>;
 }
 
 export function StoreSettingsTab({
@@ -70,7 +77,91 @@ export function StoreSettingsTab({
   uploadingCategory,
   onUploadCategoryImage,
   onResetCategoryImage,
+  onAddCategory,
 }: StoreSettingsTabProps) {
+  const activeCategories = getResolvedCategories(settings);
+  const builtInKeys = new Set(CATEGORIES.map((c) => c.key));
+
+  const [isAddCatOpen, setIsAddCatOpen] = useState(false);
+  const [newCatKey, setNewCatKey] = useState('');
+  const [newCatKu, setNewCatKu] = useState('');
+  const [newCatAr, setNewCatAr] = useState('');
+  const [newCatEn, setNewCatEn] = useState('');
+  const [newCatFile, setNewCatFile] = useState<File | null>(null);
+  const [newCatError, setNewCatError] = useState<string | null>(null);
+  const [addingCatBusy, setAddingCatBusy] = useState(false);
+
+  const updateCategoryField = (
+    catKey: string,
+    field: 'labelKu' | 'labelAr' | 'labelEn',
+    value: string
+  ) => {
+    const nextList = activeCategories.map((c) =>
+      c.key === catKey ? { ...c, [field]: value } : c
+    );
+    onChange({ ...settings, categories: nextList });
+  };
+
+  const moveCategory = (index: number, direction: -1 | 1) => {
+    const targetIdx = index + direction;
+    if (targetIdx < 0 || targetIdx >= activeCategories.length) return;
+    const nextList = [...activeCategories];
+    const [moved] = nextList.splice(index, 1);
+    nextList.splice(targetIdx, 0, moved);
+    onChange({ ...settings, categories: nextList });
+  };
+
+  const deleteCustomCategory = (catKey: string) => {
+    if (builtInKeys.has(catKey)) return;
+    const nextList = activeCategories.filter((c) => c.key !== catKey);
+    const nextCatImages = { ...(settings.cat_images || {}) };
+    delete nextCatImages[catKey];
+    onChange({
+      ...settings,
+      categories: nextList,
+      cat_images: nextCatImages,
+    });
+  };
+
+  const handleCreateCategory = async () => {
+    setNewCatError(null);
+    const slug = slugifyCategoryKey(newCatKey || newCatEn);
+    if (!slug) {
+      setNewCatError('تکایە کلیلێکی ئینگلیزی بنووسە (وەک: accessories یان bags).');
+      return;
+    }
+    if (activeCategories.some((c) => c.key.toLowerCase() === slug)) {
+      setNewCatError('ئەم کلیلە پێشتر بوونی هەیە.');
+      return;
+    }
+    if (!newCatKu.trim()) {
+      setNewCatError('تکایە ناوی کوردی بەشەکە بنووسە.');
+      return;
+    }
+
+    setAddingCatBusy(true);
+    try {
+      const created = await onAddCategory(
+        {
+          key: slug,
+          labelKu: newCatKu.trim(),
+          labelAr: newCatAr.trim() || newCatKu.trim(),
+          labelEn: newCatEn.trim() || slug,
+        },
+        newCatFile || undefined
+      );
+      if (created) {
+        setNewCatKey('');
+        setNewCatKu('');
+        setNewCatAr('');
+        setNewCatEn('');
+        setNewCatFile(null);
+        setIsAddCatOpen(false);
+      }
+    } finally {
+      setAddingCatBusy(false);
+    }
+  };
   const updateSlideSetting = (
     slideIndex: 1 | 2 | 3,
     patch: Partial<HeroSlideSetting>
@@ -449,7 +540,7 @@ export function StoreSettingsTab({
                       <option value="none">بێ لینک (تەنها وێنە)</option>
                       <option value="all">هەموو کاڵاکان</option>
                       <option value="offers">تەنها داشکاندنەکان</option>
-                      {CATEGORIES.map((c) => (
+                      {activeCategories.map((c) => (
                         <option key={c.key} value={c.key}>
                           بەشی {c.labelKu}
                         </option>
@@ -463,51 +554,234 @@ export function StoreSettingsTab({
         </div>
       </section>
 
-      {/* 3. 5 Category Photos Manager */}
+      {/* 3. Dynamic Categories Manager */}
       <section className="rounded-xl border border-white/10 bg-[#131317] p-5">
-        <div className="mb-4">
-          <h3 className="text-sm font-bold text-[#F8F7F4]">
-            وێنەی ٥ بەشە سەرەکییەکە (بەپێی بەشەکان)
-          </h3>
-          <p className="mt-0.5 text-xs text-[#F8F7F4]/55">
-            هەر بەشێک وێنەیەکی تایبەتی هەیە لە ڕووی سەرەوەی فرۆشگادا
-          </p>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-bold text-[#F8F7F4]">
+              بەڕێوەبردنی بەشەکان (Categories)
+            </h3>
+            <p className="mt-0.5 text-xs text-[#F8F7F4]/55">
+              ناو، وێنە و ڕیزبەندی بەشەکان بگۆڕە یان بەشی نوێ زیاد بکە — ڕاستەوخۆ لە فرۆشگا و لیستی کاڵاکان نوێ دەبێتەوە
+            </p>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setNewCatError(null);
+              setIsAddCatOpen((prev) => !prev);
+            }}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#D4AF37] px-4 py-1.5 text-xs font-semibold text-[#0A0A0B] transition-colors hover:bg-[#E8CC6D] whitespace-nowrap shrink-0"
+          >
+            {isAddCatOpen ? <X className="h-3.5 w-3.5" /> : <FolderPlus className="h-3.5 w-3.5" />}
+            <span>{isAddCatOpen ? 'داخستن' : '+ زیادکردنی بەشی نوێ'}</span>
+          </button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          {CATEGORIES.map((cat) => {
+        {/* Add New Category Inline Form */}
+        {isAddCatOpen && (
+          <div className="mb-5 rounded-xl border border-[#D4AF37]/35 bg-[#0A0A0B] p-4">
+            <h4 className="mb-3 text-xs font-bold text-[#D4AF37]">زیادکردنی بەشی نوێ</h4>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                  کلیلی بەش (بە ئینگلیزی / CSV) *
+                </label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={newCatKey}
+                  onChange={(e) => setNewCatKey(e.target.value)}
+                  placeholder="accessories"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">ناوی کوردی *</label>
+                <input
+                  type="text"
+                  value={newCatKu}
+                  onChange={(e) => setNewCatKu(e.target.value)}
+                  placeholder="ئێکسسوارات"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">ناوی عەرەبی</label>
+                <input
+                  type="text"
+                  value={newCatAr}
+                  onChange={(e) => setNewCatAr(e.target.value)}
+                  placeholder="إكسسوارات"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">ناوی ئینگلیزی</label>
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={newCatEn}
+                  onChange={(e) => setNewCatEn(e.target.value)}
+                  placeholder="Accessories"
+                  className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+              <label className="inline-flex min-h-[36px] cursor-pointer items-center gap-2 rounded-lg border border-white/15 bg-[#131317] px-3.5 py-1.5 text-xs text-[#F8F7F4]/80 hover:border-[#D4AF37]">
+                <Camera className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <span>{newCatFile ? newCatFile.name : 'بارکردنی وێنە (ئارەزوومەندانە)'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0] || null;
+                    setNewCatFile(file);
+                  }}
+                />
+              </label>
+
+              <div className="flex items-center gap-2">
+                {newCatError && (
+                  <span className="text-xs text-[#FCA5A5]">{newCatError}</span>
+                )}
+                <button
+                  type="button"
+                  disabled={addingCatBusy}
+                  onClick={handleCreateCategory}
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#D4AF37] px-4 py-1.5 text-xs font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+                >
+                  {addingCatBusy ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Check className="h-3.5 w-3.5" />
+                  )}
+                  <span>{addingCatBusy ? 'خەریکی زیادکردنە...' : 'زیادکردن و پاشەکەوت'}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {activeCategories.map((cat, index) => {
             const isBusy = uploadingCategory === cat.key;
             const imgSrc = getResolvedCategoryImage(cat.key, settings);
+            const isBuiltIn = builtInKeys.has(cat.key);
 
             return (
               <div
                 key={`cat-img-${cat.key}`}
-                className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0A0A0B] p-3"
+                className="flex flex-col justify-between gap-3 rounded-xl border border-white/10 bg-[#0A0A0B] p-3.5"
               >
                 <div>
-                  <div className="mb-2 flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#F8F7F4]">{cat.labelKu}</span>
-                    <span className="font-latin text-[11px] text-[#F8F7F4]/45">{cat.labelEn}</span>
+                  <div className="mb-2.5 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        dir="ltr"
+                        className="rounded bg-[#131317] px-1.5 py-0.5 font-tabular text-[10px] font-semibold text-[#D4AF37]"
+                      >
+                        {cat.key}
+                      </span>
+                      <span className="truncate text-xs font-bold text-[#F8F7F4]">
+                        {cat.labelKu}
+                      </span>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={index === 0}
+                        onClick={() => moveCategory(index, -1)}
+                        aria-label="Move up"
+                        className="flex h-7 w-7 items-center justify-center rounded border border-white/10 bg-[#131317] text-[#F8F7F4]/70 hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-30"
+                      >
+                        <ArrowUp className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={index === activeCategories.length - 1}
+                        onClick={() => moveCategory(index, 1)}
+                        aria-label="Move down"
+                        className="flex h-7 w-7 items-center justify-center rounded border border-white/10 bg-[#131317] text-[#F8F7F4]/70 hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-30"
+                      >
+                        <ArrowDown className="h-3.5 w-3.5" />
+                      </button>
+                      {!isBuiltIn && (
+                        <button
+                          type="button"
+                          onClick={() => deleteCustomCategory(cat.key)}
+                          title="سڕینەوەی بەشی زیادکراو"
+                          aria-label="Delete category"
+                          className="flex h-7 w-7 items-center justify-center rounded border border-[#DC2626]/30 bg-[#131317] text-[#FCA5A5] hover:bg-[#DC2626]/20"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  <div className="h-28 w-full overflow-hidden rounded-lg border border-white/10 bg-[#131317]">
-                    <img
-                      src={imgSrc}
-                      alt={cat.labelKu}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-full border border-white/15 bg-[#F4F4F5] p-1.5">
+                      {imgSrc ? (
+                        <img
+                          src={imgSrc}
+                          alt={cat.labelKu}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain mix-blend-multiply"
+                        />
+                      ) : (
+                        <span className="font-luxury text-lg font-bold text-[#111111]">
+                          {(cat.labelEn || cat.labelKu || cat.key).slice(0, 1).toUpperCase()}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1.5">
+                      <input
+                        type="text"
+                        value={cat.labelKu}
+                        onChange={(e) => updateCategoryField(cat.key, 'labelKu', e.target.value)}
+                        placeholder="کوردی"
+                        aria-label={`${cat.key} Kurdish name`}
+                        className="w-full rounded-md border border-white/10 bg-[#131317] px-2.5 py-1 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        value={cat.labelAr}
+                        onChange={(e) => updateCategoryField(cat.key, 'labelAr', e.target.value)}
+                        placeholder="عربي"
+                        aria-label={`${cat.key} Arabic name`}
+                        className="w-full rounded-md border border-white/10 bg-[#131317] px-2.5 py-1 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={cat.labelEn}
+                        onChange={(e) => updateCategoryField(cat.key, 'labelEn', e.target.value)}
+                        placeholder="English"
+                        aria-label={`${cat.key} English name`}
+                        className="w-full rounded-md border border-white/10 bg-[#131317] px-2.5 py-1 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 border-t border-white/10 pt-2.5">
                   <label className="inline-flex flex-1 min-h-[34px] cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#131317] px-2.5 py-1.5 text-[11px] font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]">
                     {isBusy ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : (
                       <Camera className="h-3.5 w-3.5" />
                     )}
-                    <span>{isBusy ? '...' : 'گۆڕین'}</span>
+                    <span>{isBusy ? 'بارکردن...' : 'گۆڕینی وێنە'}</span>
                     <input
                       type="file"
                       accept="image/*"
@@ -521,15 +795,17 @@ export function StoreSettingsTab({
                     />
                   </label>
 
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => onResetCategoryImage(cat.key)}
-                    title="گەڕاندنەوە بۆ بنەڕەتی"
-                    className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-white/15 bg-[#131317] px-2.5 py-1.5 text-xs text-[#F8F7F4]/70 hover:border-[#FCA5A5]/40 hover:text-[#FCA5A5]"
-                  >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                  </button>
+                  {isBuiltIn && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => onResetCategoryImage(cat.key)}
+                      title="گەڕاندنەوە بۆ وێنەی بنەڕەتی"
+                      className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-white/15 bg-[#131317] px-2.5 py-1.5 text-xs text-[#F8F7F4]/70 hover:border-[#FCA5A5]/40 hover:text-[#FCA5A5]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );

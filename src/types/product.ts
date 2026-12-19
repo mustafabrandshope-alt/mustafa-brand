@@ -112,7 +112,15 @@ export const CITY_DELIVERY_OPTIONS: CityDeliveryOption[] = [
   { name: 'شارەکانی تری عێراق', nameAr: 'مدن العراق الأخرى', nameEn: 'Other Iraqi Cities', fee: 5000 },
 ];
 
-export const CATEGORIES: { key: CategoryKey; labelKu: string; labelAr: string; labelEn: string }[] = [
+export interface StoreCategory {
+  key: string;
+  labelKu: string;
+  labelAr: string;
+  labelEn: string;
+  image_url?: string;
+}
+
+export const CATEGORIES: StoreCategory[] = [
   { key: 'clothes', labelKu: 'جلوبەرگ', labelAr: 'الأزياء', labelEn: 'Clothes' },
   { key: 'shoes', labelKu: 'پێڵاو', labelAr: 'الأحذية', labelEn: 'Shoes' },
   { key: 'perfume', labelKu: 'بۆن', labelAr: 'العطور', labelEn: 'Perfumes' },
@@ -148,7 +156,7 @@ export type SeasonalEffectMode = 'auto' | 'winter' | 'spring' | 'summer' | 'autu
 
 export interface HeroSlideSetting {
   caption?: string;
-  link_category?: 'none' | 'all' | 'offers' | CategoryKey;
+  link_category?: string;
   disabled?: boolean;
   image_url?: string;
 }
@@ -160,12 +168,13 @@ export interface StoreSettingsData {
   show_categories_section?: boolean;
   show_new_arrivals?: boolean;
   seasonal_effect?: SeasonalEffectMode;
+  categories?: StoreCategory[];
   hero_slides?: {
     1?: HeroSlideSetting;
     2?: HeroSlideSetting;
     3?: HeroSlideSetting;
   };
-  cat_images?: Partial<Record<CategoryKey, string>>;
+  cat_images?: Record<string, string>;
   logo_url?: string;
   whatsapp_number?: string;
   instagram_url?: string;

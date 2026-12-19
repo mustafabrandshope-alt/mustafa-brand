@@ -17,6 +17,7 @@ import {
   PerfumeGender,
   Product,
   ProductSpecs,
+  StoreCategory,
 } from '../../types/product';
 
 const SHOE_SIZE_PRESETS_KEY = 'mustafa_brand_shoe_size_presets_v1';
@@ -46,6 +47,7 @@ interface ProductFormModalProps {
   isOpen: boolean;
   editingProduct: Product | null;
   availableBrands: string[];
+  categories?: StoreCategory[];
   onClose: () => void;
   onSaved: () => void;
 }
@@ -54,13 +56,15 @@ export function ProductFormModal({
   isOpen,
   editingProduct,
   availableBrands,
+  categories,
   onClose,
   onSaved,
 }: ProductFormModalProps) {
+  const categoryOptions = categories && categories.length > 0 ? categories : CATEGORIES;
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [barcode, setBarcode] = useState('');
-  const [category, setCategory] = useState<CategoryKey>('clothes');
+  const [category, setCategory] = useState<string>('clothes');
   const [brand, setBrand] = useState('');
   const [isCustomBrandMode, setIsCustomBrandMode] = useState(false);
   const [stockQty, setStockQty] = useState('1');
@@ -133,7 +137,8 @@ export function ProductFormModal({
     return sortSizesList([...basePresets, ...activeSizeTokens], category);
   }, [category, shoePresets, clothesPresets, activeSizeTokens]);
 
-  const saveCategoryPresets = (cat: CategoryKey, list: string[]) => {
+  const saveCategoryPresets = (cat: string, list: string[]) => {
+    if (cat !== 'shoes' && cat !== 'clothes') return;
     const sorted = sortSizesList(list, cat);
     if (cat === 'shoes') {
       setShoePresets(sorted);
@@ -612,14 +617,17 @@ export function ProductFormModal({
               <label className="mb-1 block text-xs text-[#F8F7F4]/75">بەش (Category) *</label>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as CategoryKey)}
+                onChange={(e) => setCategory(e.target.value)}
                 className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
               >
-                {CATEGORIES.map((c) => (
+                {categoryOptions.map((c) => (
                   <option key={c.key} value={c.key}>
                     {c.labelKu} ({c.labelEn})
                   </option>
                 ))}
+                {category && !categoryOptions.some((c) => c.key === category) && (
+                  <option value={category}>{category}</option>
+                )}
               </select>
             </div>
 
@@ -718,7 +726,9 @@ export function ProductFormModal({
           <div className="rounded-xl border border-[#D4AF37]/25 bg-[#0A0A0B] p-4">
             <div className="mb-3 flex items-center gap-1.5 text-xs font-semibold text-[#D4AF37]">
               <Sparkles className="h-3.5 w-3.5" />
-              <span>تایبەتمەندییەکانی بەش ({CATEGORIES.find((c) => c.key === category)?.labelKu})</span>
+              <span>
+                تایبەتمەندییەکانی بەش ({categoryOptions.find((c) => c.key === category)?.labelKu || category})
+              </span>
             </div>
 
             {category === 'perfume' && (

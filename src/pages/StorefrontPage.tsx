@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  formatIQD,
   formatNumber,
   getCategoryLabel,
   getDiscountPercent,
@@ -38,6 +39,7 @@ import {
   DEFAULT_STORE_SETTINGS,
   fetchStoreSettings,
   getCachedStoreSettings,
+  getResolvedCategories,
   getResolvedCategoryImage,
   resolveHeroSlideUrls,
 } from '../lib/storeSettings';
@@ -48,9 +50,7 @@ import {
   supabase,
 } from '../lib/supabase';
 import {
-  CATEGORIES,
   CartItem,
-  CategoryKey,
   LUXURY_BRANDS,
   PERFUME_VOLUME_OPTIONS,
   Product,
@@ -60,7 +60,7 @@ import { ProductCard } from '../components/ProductCard';
 import { ProductModal } from '../components/ProductModal';
 import { CartDrawer } from '../components/CartDrawer';
 import { WishlistDrawer } from '../components/WishlistDrawer';
-import { StoreLogo } from '../components/StoreLogo';
+import { BrandMonogramMark, StoreLogo } from '../components/StoreLogo';
 import { InstagramButton, InstagramIcon } from '../components/SocialLinks';
 import { SeasonalParticles } from '../components/SeasonalParticles';
 import { StorefrontHeader } from '../components/StorefrontHeader';
@@ -70,7 +70,7 @@ interface StorefrontPageProps {
   onNavigateAdmin: () => void;
 }
 
-type FilterTab = 'all' | 'offers' | CategoryKey;
+type FilterTab = 'all' | 'offers' | string;
 type SortOption = 'newest' | 'discounts' | 'price_asc' | 'price_desc';
 
 const CART_STORAGE_KEY = 'mustafa_brand_cart_v1';
@@ -149,6 +149,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   );
   const [isLoadingSettings, setIsLoadingSettings] = useState<boolean>(
     () => initialCachedSettings === null
+  );
+
+  const resolvedCategories = useMemo(
+    () => getResolvedCategories(storeSettings),
+    [storeSettings]
   );
 
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
@@ -755,7 +760,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       ? t.collectionTitle
       : activeTab === 'offers'
       ? t.offers
-      : getCategoryLabel(activeTab, lang);
+      : getCategoryLabel(activeTab, lang, resolvedCategories);
 
   return (
     <div
@@ -770,6 +775,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         isRtl={isRtl}
         theme={theme}
         activeTab={activeTab}
+        categories={resolvedCategories}
         searchQuery={searchQuery}
         isMobileSearchOpen={isMobileSearchOpen}
         wishlistCount={wishlistIds.length}
@@ -935,54 +941,199 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
           )}
         </section>
 
-        {/* Slim Rounded Special Discounts Banner (Shown only when discounted items exist) */}
+        {/* High-Contrast Editorial Special Discounts Banner (Shown only when discounted items exist) */}
         {storeSettings.show_offers_banner !== false && discountedProducts.length > 0 && (
-          <section aria-label={t.specialOffersTitle} className="mt-4 sm:mt-5">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('offers');
-                scrollToSection('catalog');
-              }}
-              className="group flex w-full items-center justify-between gap-4 rounded-2xl border border-[#E4E4E7] bg-white px-5 py-3.5 text-start shadow-xs transition-all hover:border-[#A1A1AA] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]/60 sm:px-7 sm:py-4"
-            >
-              <div className="flex flex-col gap-0.5 min-w-0">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h2 className="font-luxury text-base font-bold text-[#111111] dark:text-white sm:text-xl">
-                    {t.specialOffersTitle}
-                  </h2>
-                  {maxDiscountPct > 0 && (
-                    <span
-                      dir="ltr"
-                      className="rounded-full bg-[#DC2626] px-2.5 py-0.5 font-tabular text-[11px] font-bold text-white"
-                    >
-                      {t.upToLabel(maxDiscountPct)}
+          <section aria-label={t.specialOffersTitle} className="mt-4 sm:mt-6">
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#111114] via-[#1C1C22] to-[#111114] p-4 text-white shadow-md sm:p-6 dark:from-white dark:via-zinc-100 dark:to-white dark:text-[#111114]">
+              <div
+                aria-hidden="true"
+                className={`pointer-events-none absolute -top-16 h-48 w-48 rounded-full bg-[#DC2626]/20 blur-3xl dark:bg-[#DC2626]/12 ${
+                  isRtl ? '-left-16' : '-right-16'
+                }`}
+              />
+
+              <div className="relative flex flex-col gap-3.5 sm:gap-4">
+                {/* Balanced Top Row */}
+                <div className="flex w-full flex-row items-center justify-between gap-2.5 sm:gap-3">
+                  <div className="flex min-w-0 flex-1 flex-col items-start text-start">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold tracking-wide text-[#FCA5A5] dark:text-[#DC2626]">
+                      <Tag className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t.specialOffersTitle}</span>
                     </span>
-                  )}
-                </div>
-                <p className="text-xs text-[#71717A] dark:text-[#A1A1AA] truncate">
-                  {t.specialOffersSubtitle} ({formatNumber(discountedProducts.length)})
-                </p>
-              </div>
 
-              <div className="flex items-center gap-3 shrink-0">
-                <div className="hidden items-center gap-2 rounded-xl bg-[#EFEFF1] px-3.5 py-2 dark:bg-[#1C1C21] sm:flex">
-                  <Tag className="h-4 w-4 text-[#111111] dark:text-white" />
-                  <span className="font-tabular text-xs font-bold text-[#111111] dark:text-white">
-                    {formatNumber(discountedProducts.length)} {t.offers}
-                  </span>
+                    <h2 className="font-luxury mt-0.5 whitespace-nowrap text-lg font-bold leading-tight tracking-tight sm:text-3xl">
+                      {maxDiscountPct > 0
+                        ? t.offersHeadline(maxDiscountPct)
+                        : t.specialOffersTitle}
+                    </h2>
+
+                    <p className="mt-0.5 text-[11px] font-medium text-zinc-300 sm:text-sm dark:text-zinc-600">
+                      {t.offersCountLine(formatNumber(discountedProducts.length))}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('offers');
+                      scrollToSection('catalog');
+                    }}
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#111114] transition-colors hover:bg-zinc-200 whitespace-nowrap sm:min-h-[38px] sm:gap-1.5 sm:px-5 sm:py-2 sm:text-xs dark:bg-[#111114] dark:text-white dark:hover:bg-zinc-800"
+                  >
+                    <span>{t.viewOffers}</span>
+                    <DirectionChevron className="h-3.5 w-3.5" />
+                  </button>
                 </div>
 
-                <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-full bg-[#111111] px-4 py-2 text-xs font-semibold text-white transition-colors group-hover:bg-[#27272A] dark:bg-white dark:text-[#09090B] dark:group-hover:bg-[#E4E4E7] whitespace-nowrap">
-                  <span>{t.viewOffers}</span>
-                  <DirectionChevron className="h-3.5 w-3.5" />
-                </span>
+                {/* Adaptive Discounted Product Preview Cards (1 = Full Spotlight, 2 = 2-col, 3+ = 3-col) */}
+                {discountedProducts.length === 1 ? (
+                  (() => {
+                    const item = discountedProducts[0];
+                    const pct = getDiscountPercent(item.price, item.discount_price);
+                    const salePrice = getEffectivePrice(item);
+                    const hasPhoto = Boolean(item.image_url && item.image_url.trim());
+
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProduct(item)}
+                        aria-label={item.name}
+                        className="group flex w-full items-center justify-between gap-3 rounded-xl bg-white p-3 text-start text-[#111114] shadow-sm transition-transform duration-200 hover:-translate-y-0.5 dark:bg-[#F4F4F5] dark:ring-1 dark:ring-zinc-200"
+                      >
+                        <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white sm:h-20 sm:w-20 dark:bg-[#F4F4F5]">
+                          {hasPhoto ? (
+                            <img
+                              src={item.image_url!}
+                              alt={item.name}
+                              referrerPolicy="no-referrer"
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-contain brightness-[1.05] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
+                            />
+                          ) : (
+                            <BrandMonogramMark className="h-8 w-10 text-[#111114]/45" />
+                          )}
+                        </div>
+
+                        <div className="min-w-0 flex-1">
+                          <p
+                            dir="ltr"
+                            className={`w-full truncate text-sm font-bold text-[#111114] sm:text-base ${
+                              isRtl ? 'text-right' : 'text-left'
+                            }`}
+                          >
+                            {item.name}
+                          </p>
+                          <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                            <span
+                              dir="ltr"
+                              className="font-tabular text-sm font-extrabold text-[#111114] sm:text-base"
+                            >
+                              {formatIQD(salePrice, lang)}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="font-tabular text-xs font-medium text-[#111114] line-through opacity-50"
+                            >
+                              {formatIQD(item.price, lang)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-2">
+                          {pct > 0 && (
+                            <span
+                              dir="ltr"
+                              className="rounded-lg bg-[#DC2626] px-2.5 py-1 font-tabular text-xs font-bold leading-none text-white shadow-xs sm:text-sm"
+                            >
+                              -{pct}%
+                            </span>
+                          )}
+                          <span className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 bg-zinc-50 text-[#111114] transition-transform duration-200 group-hover:scale-105">
+                            <DirectionChevron className="h-4 w-4" />
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })()
+                ) : (
+                  <div
+                    className={`grid gap-2.5 ${
+                      discountedProducts.length === 2 ? 'grid-cols-2' : 'grid-cols-3'
+                    }`}
+                  >
+                    {discountedProducts.slice(0, 3).map((item) => {
+                      const pct = getDiscountPercent(item.price, item.discount_price);
+                      const salePrice = getEffectivePrice(item);
+                      const hasPhoto = Boolean(item.image_url && item.image_url.trim());
+
+                      return (
+                        <button
+                          key={`offer-preview-${item.id}`}
+                          type="button"
+                          onClick={() => setSelectedProduct(item)}
+                          aria-label={item.name}
+                          className="group relative flex flex-col items-start overflow-hidden rounded-xl bg-white p-2 text-start text-[#111114] shadow-sm transition-transform duration-200 hover:-translate-y-0.5 sm:p-2.5 dark:bg-[#F4F4F5] dark:ring-1 dark:ring-zinc-200"
+                        >
+                          {pct > 0 && (
+                            <span
+                              dir="ltr"
+                              className={`absolute top-1.5 z-10 rounded-md bg-[#DC2626] px-1.5 py-0.5 font-tabular text-[10px] font-bold leading-none text-white shadow-xs ${
+                                isRtl ? 'right-1.5' : 'left-1.5'
+                              }`}
+                            >
+                              -{pct}%
+                            </span>
+                          )}
+
+                          <div className="flex h-16 w-full items-center justify-center overflow-hidden rounded-lg bg-white sm:h-24 dark:bg-[#F4F4F5]">
+                            {hasPhoto ? (
+                              <img
+                                src={item.image_url!}
+                                alt={item.name}
+                                referrerPolicy="no-referrer"
+                                loading="lazy"
+                                decoding="async"
+                                className="h-full w-full object-contain brightness-[1.05] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
+                              />
+                            ) : (
+                              <BrandMonogramMark className="h-7 w-9 text-[#111114]/45" />
+                            )}
+                          </div>
+
+                          <p
+                            dir="ltr"
+                            className={`mt-1.5 w-full truncate text-[11px] font-bold text-[#111114] sm:text-xs ${
+                              isRtl ? 'text-right' : 'text-left'
+                            }`}
+                          >
+                            {item.name}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                            <span
+                              dir="ltr"
+                              className="font-tabular text-[11px] font-extrabold text-[#DC2626] sm:text-xs"
+                            >
+                              {formatIQD(salePrice, lang)}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="font-tabular text-[11px] font-medium text-[#111114] line-through opacity-50"
+                            >
+                              {formatIQD(item.price, lang)}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
-            </button>
+            </div>
           </section>
         )}
 
-        {/* Shop by Category: Mobile Horizontal Swipe Strip + Desktop 3+2 Borderless Split Cards */}
+        {/* Shop by Category: Unified SHEIN-Style 5-Column Circular Grid */}
         {storeSettings.show_categories_section !== false && (
           <section id="categories" aria-label={t.shopByCategory} className="mt-7 scroll-mt-20 sm:mt-9 md:scroll-mt-28">
             <div className="mb-4 flex items-center gap-4 sm:mb-5">
@@ -993,92 +1144,59 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
             </div>
 
-            {/* Mobile Horizontal Swipeable Strip */}
-            <div className="no-scrollbar flex gap-3 overflow-x-auto pb-2 snap-x md:hidden">
-              {CATEGORIES.map((cat) => {
+            <div className="mx-auto grid max-w-4xl grid-cols-5 gap-x-2 gap-y-4 sm:gap-5">
+              {resolvedCategories.map((cat) => {
                 const isSelected = activeTab === cat.key;
+                const catLabel = getCategoryLabel(cat.key, lang, resolvedCategories);
                 const catImg = getResolvedCategoryImage(cat.key, storeSettings);
+                const initialChar = (catLabel || cat.key).trim().charAt(0).toUpperCase();
 
                 return (
                   <button
-                    key={`cat-mob-${cat.key}`}
+                    key={`cat-circle-${cat.key}`}
                     type="button"
                     onClick={() => {
                       setActiveTab(cat.key);
                       scrollToSection('catalog');
                     }}
-                    className={`flex w-[136px] shrink-0 snap-start flex-col items-center overflow-hidden rounded-2xl border bg-white text-center shadow-sm transition-colors dark:bg-[#16161A] ${
-                      isSelected
-                        ? 'border-[#111111] dark:border-white'
-                        : 'border-black/5 dark:border-zinc-800'
-                    }`}
+                    className="group flex flex-col items-center text-center focus:outline-none"
                   >
-                    <div className="flex h-24 w-full items-center justify-center overflow-hidden rounded-t-2xl bg-white dark:bg-[#F4F4F5]">
+                    <div
+                      className={`mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border bg-white shadow-sm transition-all duration-200 sm:h-20 sm:w-20 dark:bg-[#F4F4F5] ${
+                        isLoadingSettings ? 'p-0' : 'p-1.5'
+                      } ${
+                        isSelected
+                          ? 'border-[#111111] ring-2 ring-[#111111] ring-offset-2 ring-offset-[#F3F4F6] dark:border-white dark:ring-white dark:ring-offset-[#09090B]'
+                          : 'border-zinc-200 group-hover:border-zinc-400 dark:border-zinc-700 dark:group-hover:border-zinc-400'
+                      }`}
+                    >
                       {isLoadingSettings ? (
-                        <div className="h-full w-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />
-                      ) : (
+                        <div className="h-full w-full animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800" />
+                      ) : catImg ? (
                         <img
                           src={catImg}
-                          alt={getCategoryLabel(cat.key, lang)}
+                          alt={catLabel}
                           referrerPolicy="no-referrer"
                           loading="lazy"
                           decoding="async"
-                          className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100"
+                          className="h-full w-full object-contain brightness-[1.05] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
                         />
+                      ) : (
+                        <span className="font-luxury text-lg font-bold text-[#111114] sm:text-2xl">
+                          {initialChar}
+                        </span>
                       )}
                     </div>
-                    <span className="w-full truncate px-2.5 py-2.5 text-sm font-bold text-[#111111] dark:text-white">
-                      {getCategoryLabel(cat.key, lang)}
+
+                    <span
+                      className={`mt-1.5 w-full text-center text-[11px] font-semibold leading-tight sm:text-sm ${
+                        isSelected
+                          ? 'text-[#111111] dark:text-white'
+                          : 'text-[#3F3F46] group-hover:text-[#111111] dark:text-zinc-300 dark:group-hover:text-white'
+                      }`}
+                    >
+                      {catLabel}
                     </span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Desktop Symmetrical 3 + 2 Split Cards */}
-            <div className="hidden md:grid md:grid-cols-6 md:gap-4">
-              {CATEGORIES.map((cat, idx) => {
-                const isSelected = activeTab === cat.key;
-                const catImg = getResolvedCategoryImage(cat.key, storeSettings);
-                const gridSpanClass = idx < 3 ? 'col-span-2' : 'col-span-3';
-
-                return (
-                  <button
-                    key={`cat-desk-${cat.key}`}
-                    type="button"
-                    onClick={() => {
-                      setActiveTab(cat.key);
-                      scrollToSection('catalog');
-                    }}
-                    className={`group flex h-36 items-stretch justify-between overflow-hidden rounded-2xl border bg-white text-start shadow-sm transition-colors dark:bg-[#16161A] ${gridSpanClass} ${
-                      isSelected
-                        ? 'border-[#111111] dark:border-white'
-                        : 'border-black/5 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-600'
-                    }`}
-                  >
-                    <div className="flex min-w-0 flex-1 flex-col items-start justify-center gap-2.5 px-6">
-                      <span className="truncate text-base font-bold text-[#111111] dark:text-white">
-                        {getCategoryLabel(cat.key, lang)}
-                      </span>
-                      <span className="flex h-7 w-7 items-center justify-center rounded-full border border-zinc-200 bg-white text-[#111111] transition-transform duration-200 group-hover:scale-105 dark:border-zinc-700 dark:bg-[#09090B] dark:text-white">
-                        <DirectionChevron className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-
-                    <div className="flex h-full w-[55%] shrink-0 items-center justify-center overflow-hidden bg-white dark:bg-[#F4F4F5]">
-                      {isLoadingSettings ? (
-                        <div className="h-full w-full animate-pulse bg-zinc-200 dark:bg-zinc-800" />
-                      ) : (
-                        <img
-                          src={catImg}
-                          alt={getCategoryLabel(cat.key, lang)}
-                          referrerPolicy="no-referrer"
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-contain p-2 brightness-[1.06] mix-blend-multiply transition-transform duration-200 group-hover:scale-105 dark:brightness-100"
-                        />
-                      )}
-                    </div>
                   </button>
                 );
               })}
@@ -1453,7 +1571,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     >
                       {t.all}
                     </button>
-                    {CATEGORIES.map((cat) => (
+                    {resolvedCategories.map((cat) => (
                       <button
                         key={`drawer-cat-${cat.key}`}
                         type="button"
@@ -1464,7 +1582,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                             : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
                         }`}
                       >
-                        {getCategoryLabel(cat.key, lang)}
+                        {getCategoryLabel(cat.key, lang, resolvedCategories)}
                       </button>
                     ))}
                     <button
@@ -1792,6 +1910,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       <ProductModal
         product={selectedProduct}
         allProducts={products}
+        categories={resolvedCategories}
         lang={lang}
         whatsappNumber={storeSettings.whatsapp_number}
         preselectedSize={

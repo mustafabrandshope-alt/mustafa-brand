@@ -1,4 +1,4 @@
-import { CATEGORIES, CategoryKey, Product, ProductSpecs } from '../types/product';
+import { CATEGORIES, CategoryKey, Product, ProductSpecs, StoreCategory } from '../types/product';
 
 export type SupportedLang = 'ku' | 'ar' | 'en';
 
@@ -32,23 +32,40 @@ export function getDiscountPercent(price: number, discountPrice?: number | null)
   return Math.round(((price - discountPrice) / price) * 100);
 }
 
-export function getCategoryLabel(category: string, lang: SupportedLang = 'ku'): string {
-  const normalized = normalizeCategory(category);
-  const found = CATEGORIES.find((c) => c.key === normalized);
-  if (!found) return category || (lang === 'en' ? 'Collection' : 'گشتی');
-  if (lang === 'en') return found.labelEn;
-  if (lang === 'ar') return found.labelAr;
-  return found.labelKu;
+export function slugifyCategoryKey(raw: string): string {
+  return (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, '_')
+    .replace(/[^a-z0-9_-]+/g, '')
+    .replace(/^[_-]+|[_-]+$/g, '');
 }
 
-export function normalizeCategory(raw: string): CategoryKey {
+export function getCategoryLabel(
+  category: string,
+  lang: SupportedLang = 'ku',
+  categoriesList?: StoreCategory[]
+): string {
+  const normalized = normalizeCategory(category);
+  const pool = categoriesList && categoriesList.length > 0 ? categoriesList : CATEGORIES;
+  const found =
+    pool.find((c) => c.key.toLowerCase() === normalized.toLowerCase()) ||
+    CATEGORIES.find((c) => c.key.toLowerCase() === normalized.toLowerCase());
+  if (!found) return category || (lang === 'en' ? 'Collection' : 'گشتی');
+  if (lang === 'en') return found.labelEn || found.labelKu || found.key;
+  if (lang === 'ar') return found.labelAr || found.labelKu || found.labelEn || found.key;
+  return found.labelKu || found.labelEn || found.key;
+}
+
+export function normalizeCategory(raw: string): string {
   const val = (raw || '').trim().toLowerCase();
+  if (!val) return 'clothes';
   if (val === 'perfume' || val === 'perfumes' || val === 'fragrance' || val === 'بۆن') return 'perfume';
   if (val === 'clothes' || val === 'clothing' || val === 'apparel' || val === 'menswear' || val === 'جلوبەرگ') return 'clothes';
   if (val === 'shoes' || val === 'shoe' || val === 'footwear' || val === 'پێڵاو') return 'shoes';
   if (val === 'watch' || val === 'watches' || val === 'timepiece' || val === 'کاتژمێر') return 'watch';
   if (val === 'cosmetic' || val === 'cosmetics' || val === 'skincare' || val === 'grooming' || val === 'جوانکاری') return 'cosmetic';
-  return 'clothes';
+  return slugifyCategoryKey(val) || val;
 }
 
 export function getStockBadge(

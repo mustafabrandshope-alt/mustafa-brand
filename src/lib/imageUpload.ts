@@ -1,4 +1,4 @@
-import { STORE_CONFIG, supabase } from './supabase';
+import { getCategoryStoragePath, STORE_CONFIG, supabase } from './supabase';
 
 const MAX_DIMENSION = 1000;
 const WEBP_QUALITY = 0.8;
@@ -166,12 +166,9 @@ export async function uploadHeroSlide(file: File, slideIndex: 1 | 2 | 3): Promis
   return `${data.publicUrl}?v=${Date.now()}`;
 }
 
-export async function uploadCategoryImage(
-  file: File,
-  category: 'clothes' | 'shoes' | 'perfume' | 'watch' | 'cosmetic'
-): Promise<string> {
+export async function uploadCategoryImage(file: File, category: string): Promise<string> {
   const webpBlob = await compressImageToWebP(file, 900, 0.85);
-  const path = STORE_CONFIG.CATEGORY_IMAGE_PATHS[category];
+  const path = getCategoryStoragePath(category);
 
   const { error: uploadError } = await supabase.storage
     .from(STORE_CONFIG.STORAGE_BUCKET)
@@ -211,7 +208,11 @@ export async function removeProductImageIfOwned(imageUrl?: string | null): Promi
     ...Object.values(STORE_CONFIG.CATEGORY_IMAGE_PATHS),
   ];
 
-  if (!storagePath || protectedPaths.includes(storagePath)) {
+  if (
+    !storagePath ||
+    protectedPaths.includes(storagePath) ||
+    storagePath.startsWith('brand/cat_')
+  ) {
     return;
   }
 

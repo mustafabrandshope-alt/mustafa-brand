@@ -33,12 +33,13 @@ import {
 } from '../lib/format';
 import { formatPerfumeGender, TRANSLATIONS } from '../lib/i18n';
 import { getOutOfStockNotifyUrl, getProductShareUrl } from '../lib/supabase';
-import { CategoryKey, Product } from '../types/product';
+import { CategoryKey, Product, StoreCategory } from '../types/product';
 import { MonogramImage } from './MonogramImage';
 
 interface ProductModalProps {
   product: Product | null;
   allProducts: Product[];
+  categories?: StoreCategory[];
   lang: SupportedLang;
   whatsappNumber?: string;
   preselectedSize?: string;
@@ -49,7 +50,7 @@ interface ProductModalProps {
   onAddToCart: (product: Product, selectedSize?: string) => void;
 }
 
-const COMPLEMENTARY_MAP: Record<CategoryKey, CategoryKey[]> = {
+const COMPLEMENTARY_MAP: Record<string, CategoryKey[]> = {
   clothes: ['perfume', 'watch', 'shoes'],
   shoes: ['clothes', 'watch', 'perfume'],
   perfume: ['watch', 'clothes', 'cosmetic'],
@@ -60,6 +61,7 @@ const COMPLEMENTARY_MAP: Record<CategoryKey, CategoryKey[]> = {
 export function ProductModal({
   product,
   allProducts,
+  categories,
   lang,
   whatsappNumber,
   preselectedSize,
@@ -432,7 +434,7 @@ export function ProductModal({
                         {product.brand}
                       </span>
                       <span aria-hidden="true">·</span>
-                      <span>{getCategoryLabel(product.category, lang)}</span>
+                      <span>{getCategoryLabel(product.category, lang, categories)}</span>
                       <span aria-hidden="true">·</span>
                       <span dir="ltr" className="font-tabular">
                         {product.code}

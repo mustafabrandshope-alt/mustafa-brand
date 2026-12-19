@@ -47,21 +47,23 @@ import {
 import {
   DEFAULT_STORE_SETTINGS,
   fetchStoreSettings,
+  getResolvedCategories,
   saveStoreSettings,
 } from '../lib/storeSettings';
 import {
+  getCategoryStoragePath,
   getProductShareUrl,
   STORE_CONFIG,
   supabase,
 } from '../lib/supabase';
 import {
-  CATEGORIES,
   CategoryKey,
   LUXURY_BRANDS,
   ORDER_STATUSES,
   OrderRecord,
   OrderStatus,
   Product,
+  StoreCategory,
   StoreSettingsData,
 } from '../types/product';
 import { MonogramImage } from '../components/MonogramImage';
@@ -205,7 +207,11 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     3: false,
   });
   const [uploadingSlide, setUploadingSlide] = useState<1 | 2 | 3 | null>(null);
-  const [uploadingCategory, setUploadingCategory] = useState<CategoryKey | null>(null);
+  const [uploadingCategory, setUploadingCategory] = useState<string | null>(null);
+  const activeCategories = useMemo(
+    () => getResolvedCategories(storeSettings),
+    [storeSettings]
+  );
 
   // Bulk Selection, Inline Stock & Bulk Actions
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
@@ -474,7 +480,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
-  const handleUploadCategoryImage = async (category: CategoryKey, file: File) => {
+  const handleUploadCategoryImage = async (category: string, file: File) => {
     if (!file.type.startsWith('image/')) {
       setSettingsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
       return;
@@ -483,8 +489,12 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     setSettingsError(null);
     try {
       const publicUrl = await uploadCategoryImage(file, category);
+      const nextCategories = activeCategories.map((c) =>
+        c.key === category ? { ...c, image_url: publicUrl } : c
+      );
       const nextSettings: StoreSettingsData = {
         ...storeSettings,
+        categories: nextCategories,
         cat_images: {
           ...(storeSettings.cat_images || {}),
           [category]: publicUrl,
@@ -500,23 +510,78 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
-  const handleResetCategoryImage = async (category: CategoryKey) => {
+  const handleResetCategoryImage = async (category: string) => {
     setUploadingCategory(category);
     setSettingsError(null);
     try {
-      await removeBrandAsset(STORE_CONFIG.CATEGORY_IMAGE_PATHS[category]).catch(() => undefined);
+      await removeBrandAsset(getCategoryStoragePath(category)).catch(() => undefined);
+      const fallbackImg =
+        category in CATEGORY_SHOWCASE_IMAGES
+          ? CATEGORY_SHOWCASE_IMAGES[category as CategoryKey]
+          : '';
+      const nextCategories = activeCategories.map((c) => {
+        if (c.key !== category) return c;
+        if (fallbackImg) return { ...c, image_url: fallbackImg };
+        const copy = { ...c };
+        delete copy.image_url;
+        return copy;
+      });
+      const nextCatImages = { ...(storeSettings.cat_images || {}) };
+      if (fallbackImg) {
+        nextCatImages[category] = fallbackImg;
+      } else {
+        delete nextCatImages[category];
+      }
       const nextSettings: StoreSettingsData = {
         ...storeSettings,
-        cat_images: {
-          ...(storeSettings.cat_images || {}),
-          [category]: CATEGORY_SHOWCASE_IMAGES[category],
-        },
+        categories: nextCategories,
+        cat_images: nextCatImages,
       };
       setStoreSettings(nextSettings);
       await saveStoreSettings(nextSettings).catch(() => undefined);
       showToast('وێنەی بەش گەڕێندرایەوە بۆ بنەڕەتی');
     } catch (err: unknown) {
       setSettingsError(err instanceof Error ? err.message : 'هەڵە لە گەڕاندنەوەی وێنەی بەش');
+    } finally {
+      setUploadingCategory(null);
+    }
+  };
+
+  const handleAddCategory = async (
+    newCategory: StoreCategory,
+    imageFile?: File
+  ): Promise<boolean> => {
+    setSettingsError(null);
+    try {
+      let uploadedUrl = '';
+      if (imageFile) {
+        if (!imageFile.type.startsWith('image/')) {
+          setSettingsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+          return false;
+        }
+        setUploadingCategory(newCategory.key);
+        uploadedUrl = await uploadCategoryImage(imageFile, newCategory.key);
+      }
+
+      const categoryEntry: StoreCategory = uploadedUrl
+        ? { ...newCategory, image_url: uploadedUrl }
+        : newCategory;
+
+      const nextSettings: StoreSettingsData = {
+        ...storeSettings,
+        categories: [...activeCategories, categoryEntry],
+        cat_images: {
+          ...(storeSettings.cat_images || {}),
+          ...(uploadedUrl ? { [newCategory.key]: uploadedUrl } : {}),
+        },
+      };
+      setStoreSettings(nextSettings);
+      await saveStoreSettings(nextSettings);
+      showToast(`بەشی "${newCategory.labelKu}" زیادکرا`);
+      return true;
+    } catch (err: unknown) {
+      setSettingsError(err instanceof Error ? err.message : 'هەڵە لە زیادکردنی بەش');
+      return false;
     } finally {
       setUploadingCategory(null);
     }
@@ -1184,7 +1249,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                     className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="all">هەموو بەشەکان</option>
-                    {CATEGORIES.map((c) => (
+                    {activeCategories.map((c) => (
                       <option key={c.key} value={c.key}>
                         {c.labelKu}
                       </option>
@@ -1448,7 +1513,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3 text-xs text-[#F8F7F4]/80 whitespace-nowrap">
-                              {getCategoryLabel(product.category)}
+                              {getCategoryLabel(product.category, 'ku', activeCategories)}
                             </td>
 
                             <td dir="ltr" className="px-4 py-3 font-latin text-xs text-[#F8F7F4]/80 text-right">
@@ -1851,6 +1916,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
             uploadingCategory={uploadingCategory}
             onUploadCategoryImage={handleUploadCategoryImage}
             onResetCategoryImage={handleResetCategoryImage}
+            onAddCategory={handleAddCategory}
           />
         )}
       </main>
@@ -1860,6 +1926,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
         isOpen={isFormOpen}
         editingProduct={editingProduct}
         availableBrands={mergedAvailableBrands}
+        categories={activeCategories}
         onClose={() => {
           setIsFormOpen(false);
           setEditingProduct(null);

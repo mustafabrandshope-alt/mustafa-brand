@@ -5,7 +5,7 @@ export const STORE_CONFIG = {
   SUPABASE_ANON_KEY: 'sb_publishable_ETwQDlA1MxqAclR4q0eitg_78ZDMzF2',
   WHATSAPP_URL: 'https://wa.me/9647508351952',
   WHATSAPP_NUMBER: '9647508351952',
-  INSTAGRAM_URL: 'https://www.instagram.com/mstafa.brand?jplx=djdwYmdtdnA2NTdi',
+  INSTAGRAM_URL: 'https://www.instagram.com/mustafa__.brand?hvrq=djdwYmdtdnA2NTdi',
   HERO_MAPS_URL: 'https://maps.app.goo.gl/SekTz4TL5s79rSC66',
   FOOTER_MAPS_URL: 'https://maps.app.goo.gl/tfQCsUGghHyx5dVA9',
   WORKING_HOURS_KU: 'هەموو ڕۆژێک: ١:٠٠ی نیوەڕۆ – ٩:٠٠ی شەو',
@@ -61,11 +61,19 @@ export function getHeroSlideUrl(slideIndex: 1 | 2 | 3, cacheBust?: number): stri
   return cacheBust ? `${base}?v=${cacheBust}` : base;
 }
 
-export function getCategoryStorageImageUrl(
-  category: 'clothes' | 'shoes' | 'perfume' | 'watch' | 'cosmetic',
-  cacheBust?: number
-): string {
-  const path = STORE_CONFIG.CATEGORY_IMAGE_PATHS[category];
+export function getCategoryStoragePath(category: string): string {
+  const known = STORE_CONFIG.CATEGORY_IMAGE_PATHS as Record<string, string>;
+  if (known[category]) return known[category];
+  const safe = category
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^[_-]+|[_-]+$/g, '') || 'custom';
+  return `brand/cat_${safe}.webp`;
+}
+
+export function getCategoryStorageImageUrl(category: string, cacheBust?: number): string {
+  const path = getCategoryStoragePath(category);
   const base = `${SUPABASE_BASE_URL}/storage/v1/object/public/${STORE_CONFIG.STORAGE_BUCKET}/${path}`;
   return cacheBust ? `${base}?v=${cacheBust}` : base;
 }

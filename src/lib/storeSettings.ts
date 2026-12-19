@@ -1,8 +1,10 @@
-import { CATEGORY_SHOWCASE_IMAGES } from './format';
+import { CATEGORY_SHOWCASE_IMAGES, slugifyCategoryKey } from './format';
 import { getHeroSlideUrl, STORE_CONFIG, supabase } from './supabase';
 import {
-  CITY_DELIVERY_OPTIONS,
+  CATEGORIES,
   CategoryKey,
+  CITY_DELIVERY_OPTIONS,
+  StoreCategory,
   StoreSettingsData,
 } from '../types/product';
 
@@ -36,6 +38,7 @@ export const DEFAULT_STORE_SETTINGS: Required<
   show_categories_section: true,
   show_new_arrivals: true,
   seasonal_effect: 'auto',
+  categories: CATEGORIES.map((c) => ({ ...c })),
   hero_slides: {
     1: { caption: '', link_category: 'none', disabled: false },
     2: { caption: '', link_category: 'none', disabled: false },
@@ -49,11 +52,45 @@ export const DEFAULT_STORE_SETTINGS: Required<
   delivery_fees: buildDefaultDeliveryFees(),
 };
 
+function sanitizeCategoriesList(raw?: StoreCategory[] | null): StoreCategory[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return CATEGORIES.map((c) => ({ ...c }));
+  }
+
+  const seen = new Set<string>();
+  const cleaned: StoreCategory[] = [];
+
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const key = slugifyCategoryKey(String(item.key || ''));
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+
+    const builtIn = CATEGORIES.find((c) => c.key === key);
+    cleaned.push({
+      key,
+      labelKu: String(item.labelKu || '').trim() || builtIn?.labelKu || key,
+      labelAr: String(item.labelAr || '').trim() || builtIn?.labelAr || String(item.labelKu || key).trim(),
+      labelEn: String(item.labelEn || '').trim() || builtIn?.labelEn || key,
+      ...(item.image_url?.trim() ? { image_url: item.image_url.trim() } : {}),
+    });
+  }
+
+  return cleaned.length > 0 ? cleaned : CATEGORIES.map((c) => ({ ...c }));
+}
+
 export function mergeStoreSettings(raw?: StoreSettingsData | null): StoreSettingsData {
   const safe = raw || {};
+  const rawInstagramUrl = safe.instagram_url?.trim();
+  const normalizedInstagramUrl =
+    !rawInstagramUrl || /instagram\.com\/mstafa\.brand/i.test(rawInstagramUrl)
+      ? STORE_CONFIG.INSTAGRAM_URL
+      : rawInstagramUrl;
   return {
     ...DEFAULT_STORE_SETTINGS,
     ...safe,
+    instagram_url: normalizedInstagramUrl,
+    categories: sanitizeCategoriesList(safe.categories),
     hero_slides: {
       1: { ...DEFAULT_STORE_SETTINGS.hero_slides?.[1], ...(safe.hero_slides?.[1] || {}) },
       2: { ...DEFAULT_STORE_SETTINGS.hero_slides?.[2], ...(safe.hero_slides?.[2] || {}) },
@@ -133,12 +170,22 @@ export async function saveStoreSettings(settings: StoreSettingsData): Promise<vo
   setCachedStoreSettings(mergeStoreSettings(settings));
 }
 
+export function getResolvedCategories(settings?: StoreSettingsData | null): StoreCategory[] {
+  return sanitizeCategoriesList(settings?.categories);
+}
+
 export function getResolvedCategoryImage(
-  category: CategoryKey,
+  category: string,
   settings?: StoreSettingsData | null
 ): string {
+  const catObj = settings?.categories?.find((c) => c.key === category);
+  if (catObj?.image_url?.trim()) return catObj.image_url.trim();
   const custom = settings?.cat_images?.[category]?.trim();
-  return custom || CATEGORY_SHOWCASE_IMAGES[category];
+  if (custom) return custom;
+  if (category in CATEGORY_SHOWCASE_IMAGES) {
+    return CATEGORY_SHOWCASE_IMAGES[category as CategoryKey];
+  }
+  return '';
 }
 
 export function resolveHeroSlideUrls(

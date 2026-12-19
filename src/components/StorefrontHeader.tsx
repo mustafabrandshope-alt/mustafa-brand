@@ -21,10 +21,10 @@ import {
   SupportedLang,
 } from '../lib/format';
 import { StorefrontCopy, ThemeMode } from '../lib/i18n';
-import { CATEGORIES, CategoryKey, Product } from '../types/product';
+import { Product, StoreCategory } from '../types/product';
 import { BrandMonogramMark, StoreLogo } from './StoreLogo';
 
-type FilterTab = 'all' | 'offers' | CategoryKey;
+type FilterTab = 'all' | 'offers' | string;
 
 interface StorefrontHeaderProps {
   t: StorefrontCopy;
@@ -32,6 +32,7 @@ interface StorefrontHeaderProps {
   isRtl: boolean;
   theme: ThemeMode;
   activeTab: FilterTab;
+  categories: StoreCategory[];
   searchQuery: string;
   isMobileSearchOpen: boolean;
   wishlistCount: number;
@@ -267,6 +268,7 @@ export const StorefrontHeader = memo(function StorefrontHeader({
   isRtl,
   theme,
   activeTab,
+  categories,
   searchQuery,
   isMobileSearchOpen,
   wishlistCount,
@@ -523,7 +525,7 @@ export const StorefrontHeader = memo(function StorefrontHeader({
             {t.home}
           </button>
 
-          {CATEGORIES.map((cat) => (
+          {categories.map((cat) => (
             <button
               key={`nav-${cat.key}`}
               type="button"
@@ -534,7 +536,7 @@ export const StorefrontHeader = memo(function StorefrontHeader({
                   : 'text-[#52525B] hover:bg-[#EFEFF1] hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:bg-[#1C1C21] dark:hover:text-white'
               }`}
             >
-              {getCategoryLabel(cat.key, lang)}
+              {getCategoryLabel(cat.key, lang, categories)}
             </button>
           ))}
 

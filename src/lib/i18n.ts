@@ -18,6 +18,8 @@ export interface StorefrontCopy {
   exploreCollection: string;
   specialOffersTitle: string;
   specialOffersSubtitle: string;
+  offersHeadline: (pct: number) => string;
+  offersCountLine: (count: number | string) => string;
   upToLabel: (pct: number) => string;
   viewOffers: string;
   newArrivalsTitle: string;
@@ -152,6 +154,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     exploreCollection: 'بینینی کۆڵێکشن',
     specialOffersTitle: 'داشکاندنە تایبەتەکان',
     specialOffersSubtitle: 'کاڵا داشکێنراوە بەردەستەکان ببینە',
+    offersHeadline: (pct) => `داشکاندن تا ${pct}%`,
+    offersCountLine: (count) => `لەسەر ${count} کاڵای دیاریکراو`,
     upToLabel: (pct) => `تا ${pct}% داشکاندن`,
     viewOffers: 'بینینی ئۆفەرەکان',
     newArrivalsTitle: 'نوێترین کاڵاکان',
@@ -296,6 +300,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     exploreCollection: 'استكشف المجموعة',
     specialOffersTitle: 'عروض خاصة',
     specialOffersSubtitle: 'تصفح المنتجات المشمولة بالخصم الآن',
+    offersHeadline: (pct) => `خصم حتى ${pct}%`,
+    offersCountLine: (count) => `على ${count} منتج مختار`,
     upToLabel: (pct) => `خصم يصل إلى ${pct}%`,
     viewOffers: 'عرض التخفيضات',
     newArrivalsTitle: 'وصل حديثاً',
@@ -440,8 +446,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     exploreCollection: 'Explore Collection',
     specialOffersTitle: 'Special Discounts',
     specialOffersSubtitle: 'Curated markdowns available now',
+    offersHeadline: (pct) => `Up to ${pct}% Off`,
+    offersCountLine: (count) => `On ${count} selected items`,
     upToLabel: (pct) => `Up to ${pct}% OFF`,
-    viewOffers: 'Shop Now',
+    viewOffers: 'Shop Offers',
     newArrivalsTitle: 'New Arrivals',
     viewAll: 'View All',
     viewAllResults: (count) => `View all results (${count})`,
