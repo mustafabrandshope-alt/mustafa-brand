@@ -68,24 +68,29 @@ export async function compressImageToWebP(
 
 export async function uploadProductImage(
   file: File,
-  productCode: string,
+  productId: string,
   slot: 1 | 2 = 1
 ): Promise<string> {
   const webpBlob = await compressImageToWebP(file, MAX_DIMENSION, WEBP_QUALITY);
-  const safeCode =
-    (productCode || `item-${Date.now()}`)
+  const fallbackId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const safeId =
+    (productId || fallbackId)
       .trim()
       .replace(/[^a-zA-Z0-9_-]+/g, '-')
-      .replace(/^-+|-+$/g, '') || `item-${Date.now()}`;
+      .replace(/^-+|-+$/g, '') || fallbackId;
 
-  const filePath = `${safeCode}_${slot}.webp`;
+  const uniqueTimestamp = Date.now();
+  const filePath = `${safeId}_${slot}_${uniqueTimestamp}.webp`;
 
   const { error: uploadError } = await supabase.storage
     .from(STORE_CONFIG.STORAGE_BUCKET)
     .upload(filePath, webpBlob, {
       contentType: 'image/webp',
       cacheControl: '3600',
-      upsert: true,
+      upsert: false,
     });
 
   if (uploadError) {
@@ -96,7 +101,7 @@ export async function uploadProductImage(
     .from(STORE_CONFIG.STORAGE_BUCKET)
     .getPublicUrl(filePath);
 
-  return `${data.publicUrl}?v=${Date.now()}`;
+  return `${data.publicUrl}?v=${uniqueTimestamp}`;
 }
 
 export async function uploadStoreLogo(file: File): Promise<string> {

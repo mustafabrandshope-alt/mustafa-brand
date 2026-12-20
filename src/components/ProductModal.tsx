@@ -33,7 +33,7 @@ import {
 } from '../lib/format';
 import { formatPerfumeGender, TRANSLATIONS } from '../lib/i18n';
 import { getOutOfStockNotifyUrl, getProductShareUrl } from '../lib/supabase';
-import { CategoryKey, Product, StoreCategory } from '../types/product';
+import { Product, StoreCategory } from '../types/product';
 import { MonogramImage } from './MonogramImage';
 
 interface ProductModalProps {
@@ -49,14 +49,6 @@ interface ProductModalProps {
   onSelectProduct: (product: Product) => void;
   onAddToCart: (product: Product, selectedSize?: string) => void;
 }
-
-const COMPLEMENTARY_MAP: Record<string, CategoryKey[]> = {
-  clothes: ['perfume', 'watch', 'shoes'],
-  shoes: ['clothes', 'watch', 'perfume'],
-  perfume: ['watch', 'clothes', 'cosmetic'],
-  watch: ['perfume', 'clothes', 'shoes'],
-  cosmetic: ['perfume', 'clothes', 'watch'],
-};
 
 export function ProductModal({
   product,
@@ -151,31 +143,96 @@ export function ProductModal({
     normalizedCategory === 'cosmetic' && (specs?.skin_type || specs?.usage_guide)
   );
 
-  const completeTheLook = useMemo(() => {
+  const recommendedProducts = useMemo(() => {
     if (!product) return [];
     const currentCat = normalizeCategory(product.category);
-    const preferredCats = COMPLEMENTARY_MAP[currentCat] || ['perfume', 'watch', 'clothes'];
+    const currentBrand = (product.brand || '').trim().toLowerCase();
+    const currentGender = (product.specs?.gender || '').trim().toLowerCase();
+    const currentName = (product.name || '').trim().toLowerCase();
 
-    const candidates = allProducts.filter(
-      (item) => item.id !== product.id && item.stock_qty > 0
+    const eligible = allProducts.filter(
+      (item) =>
+        item.id !== product.id &&
+        item.is_active !== false &&
+        item.stock_qty > 0 &&
+        Boolean(item.image_url && item.image_url.trim())
     );
 
     const picks: Product[] = [];
-    for (const cat of preferredCats) {
-      const match = candidates.find(
-        (c) => normalizeCategory(c.category) === cat && !picks.some((p) => p.id === c.id)
-      );
-      if (match) picks.push(match);
-      if (picks.length >= 3) break;
-    }
+    const seenIds = new Set<string>([product.id]);
+    const seenNames = new Set<string>(currentName ? [currentName] : []);
 
-    if (picks.length < 3) {
-      for (const item of candidates) {
-        if (normalizeCategory(item.category) !== currentCat && !picks.some((p) => p.id === item.id)) {
-          picks.push(item);
-        }
+    const isSameBrand = (item: Product) =>
+      Boolean(currentBrand && (item.brand || '').trim().toLowerCase() === currentBrand);
+
+    const isSameGender = (item: Product) =>
+      Boolean(
+        currentGender && (item.specs?.gender || '').trim().toLowerCase() === currentGender
+      );
+
+    const tryAdd = (item?: Product) => {
+      if (!item || picks.length >= 3) return false;
+      if (seenIds.has(item.id)) return false;
+      const normName = (item.name || '').trim().toLowerCase();
+      if (normName && seenNames.has(normName)) return false;
+      seenIds.add(item.id);
+      if (normName) seenNames.add(normName);
+      picks.push(item);
+      return true;
+    };
+
+    const fillFromList = (list: Product[]) => {
+      for (const item of list) {
         if (picks.length >= 3) break;
+        tryAdd(item);
       }
+    };
+
+    const byCategory = (cat: string) =>
+      eligible.filter((item) => normalizeCategory(item.category) === cat);
+
+    if (currentCat === 'perfume') {
+      const perfumes = byCategory('perfume');
+      fillFromList(perfumes.filter((p) => isSameBrand(p) && isSameGender(p)));
+      fillFromList(perfumes.filter((p) => isSameBrand(p)));
+      fillFromList(perfumes.filter((p) => isSameGender(p)));
+      fillFromList(perfumes);
+    } else if (currentCat === 'shoes') {
+      const shoes = byCategory('shoes');
+      const clothes = byCategory('clothes');
+      fillFromList(shoes.filter(isSameBrand));
+      fillFromList(shoes);
+      fillFromList(clothes.filter(isSameBrand));
+      fillFromList(clothes);
+    } else if (currentCat === 'clothes') {
+      for (const targetCat of ['watch', 'perfume', 'shoes']) {
+        const pool = byCategory(targetCat);
+        const preferred = pool.find(isSameBrand) || pool[0];
+        if (preferred) tryAdd(preferred);
+      }
+      const otherClothes = byCategory('clothes');
+      fillFromList(otherClothes.filter(isSameBrand));
+      fillFromList(otherClothes);
+    } else if (currentCat === 'watch') {
+      const watches = byCategory('watch');
+      const perfumes = byCategory('perfume');
+      fillFromList(watches.filter(isSameBrand));
+      fillFromList(watches);
+      fillFromList(perfumes.filter(isSameBrand));
+      fillFromList(perfumes);
+    } else if (currentCat === 'cosmetic') {
+      const cosmetics = byCategory('cosmetic');
+      const perfumes = byCategory('perfume');
+      fillFromList(cosmetics.filter(isSameBrand));
+      fillFromList(cosmetics);
+      fillFromList(perfumes.filter(isSameBrand));
+      fillFromList(perfumes);
+    } else {
+      const sameCat = byCategory(currentCat);
+      fillFromList(sameCat.filter(isSameBrand));
+      fillFromList(sameCat);
+      fillFromList(eligible.filter(isSameBrand));
+      fillFromList(eligible);
     }
 
     return picks.slice(0, 3);
@@ -779,15 +836,15 @@ export function ProductModal({
               </div>
             </div>
 
-            {/* Complete the Look Section */}
-            {completeTheLook.length > 0 && (
+            {/* Smart Category-Matched Recommendations */}
+            {recommendedProducts.length > 0 && (
               <div className="border-t border-[#E4E4E7] bg-[#F4F4F5] px-6 py-5 dark:border-[#27272A] dark:bg-[#09090B] md:px-8">
                 <h3 className="text-sm font-bold text-[#111111] dark:text-white">
                   {t.completeLook}
                 </h3>
 
                 <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-3">
-                  {completeTheLook.map((item) => {
+                  {recommendedProducts.map((item) => {
                     const itemCat = normalizeCategory(item.category);
                     const itemSizes =
                       itemCat === 'clothes' || itemCat === 'shoes'
@@ -802,6 +859,8 @@ export function ProductModal({
                       >
                         <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg bg-[#EFEFF1] dark:bg-[#09090B]">
                           <MonogramImage
+                            key={`${item.id}-${item.image_url ?? ''}`}
+                            imgKey={`${item.id}-${item.image_url ?? ''}`}
                             src={item.image_url}
                             alt={item.name}
                             brand={item.brand}

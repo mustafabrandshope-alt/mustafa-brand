@@ -1,4 +1,4 @@
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Heart, ShoppingBag } from 'lucide-react';
 import {
   formatIQD,
@@ -41,8 +41,14 @@ export const ProductCard = memo(function ProductCard({
       ? parseSizesList(product.specs)
       : [];
 
-  const [showSecond, setShowSecond] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState<0 | 1>(0);
   const touchStartXRef = useRef<number | null>(null);
+  const showSecond = hasSecondImage && activeImageIndex === 1;
+
+  useEffect(() => {
+    setActiveImageIndex(0);
+    touchStartXRef.current = null;
+  }, [product.id]);
 
   const desktopCtaLabel = sizes.length > 0 ? t.selectSizeShort : t.quickAdd;
   const mobileCtaLabel = sizes.length > 0 ? t.mobileSizeLabel : t.mobileAddLabel;
@@ -55,10 +61,10 @@ export const ProductCard = memo(function ProductCard({
       {/* Edge-to-Edge Studio Photo Showcase */}
       <div
         onMouseEnter={() => {
-          if (hasSecondImage) setShowSecond(true);
+          if (hasSecondImage) setActiveImageIndex(1);
         }}
         onMouseLeave={() => {
-          if (hasSecondImage) setShowSecond(false);
+          if (hasSecondImage) setActiveImageIndex(0);
         }}
         onTouchStart={(e) => {
           if (!hasSecondImage) return;
@@ -71,7 +77,7 @@ export const ProductCard = memo(function ProductCard({
           touchStartXRef.current = null;
           if (Math.abs(delta) > 28) {
             e.stopPropagation();
-            setShowSecond((prev) => !prev);
+            setActiveImageIndex((prev) => (prev === 0 ? 1 : 0));
           }
         }}
         className="relative aspect-square w-full overflow-hidden rounded-t-2xl bg-white dark:bg-[#F4F4F5]"
@@ -83,6 +89,8 @@ export const ProductCard = memo(function ProductCard({
           }`}
         >
           <MonogramImage
+            key={`${product.id}-${product.image_url ?? ''}`}
+            imgKey={`${product.id}-${product.image_url ?? ''}`}
             src={product.image_url}
             alt={product.name}
             brand={product.brand}
@@ -102,6 +110,8 @@ export const ProductCard = memo(function ProductCard({
             }`}
           >
             <MonogramImage
+              key={`${product.id}-${product.image_url_2 ?? ''}`}
+              imgKey={`${product.id}-${product.image_url_2 ?? ''}`}
               src={product.image_url_2}
               alt={`${product.name} - 2`}
               brand={product.brand}
@@ -147,7 +157,7 @@ export const ProductCard = memo(function ProductCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setShowSecond((prev) => !prev);
+              setActiveImageIndex((prev) => (prev === 0 ? 1 : 0));
             }}
             aria-label="Switch photo"
             className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 dark:bg-[#111114]/95"

@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, FormEvent, DragEvent, KeyboardEvent } from 'react';
+import { useState, useEffect, useMemo, useRef, FormEvent, DragEvent, KeyboardEvent } from 'react';
 import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check } from 'lucide-react';
 import {
   getDiscountPercent,
@@ -107,6 +107,7 @@ export function ProductFormModal({
   const [clothesPresets, setClothesPresets] = useState<string[]>(() =>
     loadSizePresets(CLOTHES_SIZE_PRESETS_KEY, DEFAULT_CLOTHES_PRESETS, 'clothes')
   );
+  const draftUploadIdRef = useRef<string>('');
 
   const mergedBrands = useMemo(() => {
     const map = new Map<string, string>();
@@ -203,6 +204,11 @@ export function ProductFormModal({
     setError(null);
     setIsCustomBrandMode(false);
     setNewSizeInput('');
+    draftUploadIdRef.current =
+      editingProduct?.id ||
+      (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? `draft-${crypto.randomUUID()}`
+        : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
     if (editingProduct) {
       setName(editingProduct.name || '');
@@ -328,8 +334,13 @@ export function ProductFormModal({
     }
     setError(null);
     setUploadingSlot(slot);
+    const targetUploadId =
+      editingProduct?.id ||
+      draftUploadIdRef.current ||
+      `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
     try {
-      const publicUrl = await uploadProductImage(file, code || name || 'product', slot);
+      const publicUrl = await uploadProductImage(file, targetUploadId, slot);
       if (slot === 1) {
         setImageUrl(publicUrl);
       } else {
@@ -453,10 +464,20 @@ export function ProductFormModal({
   const renderUploadSlot = (slot: 1 | 2, label: string, url: string, onClear: () => void) => {
     const isUploading = uploadingSlot === slot;
     const isDragging = draggingSlot === slot;
+    const slotKey = editingProduct?.id || draftUploadIdRef.current || 'new';
+    const inputId = `modal-img-upload-${slotKey}-${slot}`;
+    const displayFilename = url
+      ? decodeURIComponent(url.split('?')[0].split('/').pop() || `image_${slot}.webp`)
+      : `image_${slot}.webp`;
 
     return (
       <div>
-        <label className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80">{label}</label>
+        <label
+          htmlFor={inputId}
+          className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80"
+        >
+          {label}
+        </label>
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -479,6 +500,7 @@ export function ProductFormModal({
             <div className="flex w-full items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <img
+                  key={`${slotKey}-${slot}-${url}`}
                   src={url}
                   alt={label}
                   referrerPolicy="no-referrer"
@@ -487,14 +509,18 @@ export function ProductFormModal({
                 <div className="min-w-0 text-xs">
                   <p className="font-medium text-emerald-400">بارکراوە</p>
                   <p dir="ltr" className="truncate text-[11px] text-[#F8F7F4]/50">
-                    {code ? `${code}_${slot}.webp` : `slot_${slot}.webp`}
+                    {displayFilename}
                   </p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
-                <label className="cursor-pointer rounded-lg border border-white/15 bg-[#131317] px-2.5 py-1.5 text-[11px] hover:border-[#D4AF37]">
+                <label
+                  htmlFor={inputId}
+                  className="cursor-pointer rounded-lg border border-white/15 bg-[#131317] px-2.5 py-1.5 text-[11px] hover:border-[#D4AF37]"
+                >
                   گۆڕین
                   <input
+                    id={inputId}
                     type="file"
                     accept="image/*"
                     className="hidden"
@@ -516,7 +542,10 @@ export function ProductFormModal({
               </div>
             </div>
           ) : (
-            <label className="flex cursor-pointer flex-col items-center py-2 text-center">
+            <label
+              htmlFor={inputId}
+              className="flex cursor-pointer flex-col items-center py-2 text-center"
+            >
               <Upload className="h-5 w-5 text-[#D4AF37]" />
               <span className="mt-1.5 text-xs font-medium text-[#F8F7F4]">
                 ڕابکێشە یان کلیک بکە
@@ -525,6 +554,7 @@ export function ProductFormModal({
                 WebP · Max 1000px · 0.8
               </span>
               <input
+                id={inputId}
                 type="file"
                 accept="image/*"
                 className="hidden"

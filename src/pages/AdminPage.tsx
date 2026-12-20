@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, FormEvent } from 'react';
+import { useEffect, useMemo, useState, FormEvent } from 'react';
 import { Session } from '@supabase/supabase-js';
 import {
   Plus,
@@ -185,10 +185,8 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
-  // Quick row image upload
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // Quick row image upload (isolated per product.id)
   const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
-  const targetUploadProductRef = useRef<Product | null>(null);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   // Store Settings, Logo, Hero Slides & Category Photos
@@ -339,18 +337,17 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     await supabase.auth.signOut();
   };
 
-  const handleQuickImageClick = (product: Product) => {
-    targetUploadProductRef.current = product;
-    fileInputRef.current?.click();
-  };
+  const handleQuickImageFileChange = async (target: Product, file?: File) => {
+    if (!file || !target?.id) return;
+    if (!file.type.startsWith('image/')) {
+      setProductsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      return;
+    }
 
-  const handleQuickImageFileChange = async (file?: File) => {
-    const target = targetUploadProductRef.current;
-    if (!file || !target) return;
-
+    setSelectedProductIds([]);
     setUploadingRowId(target.id);
     try {
-      const publicUrl = await uploadProductImage(file, target.code || target.name);
+      const publicUrl = await uploadProductImage(file, target.id, 1);
       const { error } = await supabase
         .from(STORE_CONFIG.PRODUCTS_TABLE)
         .update({ image_url: publicUrl })
@@ -360,13 +357,11 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       setProducts((prev) =>
         prev.map((p) => (p.id === target.id ? { ...p, image_url: publicUrl } : p))
       );
-      showToast('وێنەی کاڵا بە سەرکەوتوویی نوێکرایەوە');
+      showToast('وێنەی یەکەمی کاڵا بە سەرکەوتوویی نوێکرایەوە');
     } catch (err: unknown) {
       setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنە');
     } finally {
       setUploadingRowId(null);
-      targetUploadProductRef.current = null;
-      if (fileInputRef.current) fileInputRef.current.value = '';
     }
   };
 
@@ -1039,15 +1034,6 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
   return (
     <div dir="rtl" className="dark min-h-screen bg-[#0A0A0B] text-[#F8F7F4]">
-      {/* Hidden input for quick row photo replacement */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => handleQuickImageFileChange(e.target.files?.[0])}
-      />
-
       {/* Admin Header */}
       <header className="sticky top-0 z-30 border-b border-[#D4AF37]/20 bg-[#0A0A0B]/95 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-4 py-3.5 sm:px-6 lg:px-8">
@@ -1456,7 +1442,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             className="h-4 w-4 accent-[#D4AF37]"
                           />
                         </th>
-                        <th className="px-4 py-3.5">وێنە</th>
+                        <th className="px-4 py-3.5">وێنەکان (1 &amp; 2)</th>
                         <th className="px-4 py-3.5">کاڵا و کۆد</th>
                         <th className="px-4 py-3.5">بەش</th>
                         <th className="px-4 py-3.5">براند</th>
@@ -1489,12 +1475,51 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3">
-                              <div className="h-12 w-12 overflow-hidden rounded-lg border border-white/10 bg-[#0A0A0B]">
-                                <MonogramImage
-                                  src={product.image_url}
-                                  alt={product.name}
-                                  className="h-full w-full"
-                                />
+                              <div className="flex items-center gap-1.5">
+                                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white">
+                                  <MonogramImage
+                                    key={`${product.id}-1-${product.image_url ?? ''}`}
+                                    imgKey={`${product.id}-1-${product.image_url ?? ''}`}
+                                    src={product.image_url}
+                                    alt={`${product.name} - 1`}
+                                    fit="contain"
+                                    className="h-full w-full"
+                                    imgClassName="p-0.5"
+                                  />
+                                  <span
+                                    dir="ltr"
+                                    className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 text-[9px] font-bold leading-tight text-white"
+                                  >
+                                    1
+                                  </span>
+                                </div>
+
+                                {product.image_url_2 && product.image_url_2.trim() ? (
+                                  <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white">
+                                    <MonogramImage
+                                      key={`${product.id}-2-${product.image_url_2}`}
+                                      imgKey={`${product.id}-2-${product.image_url_2}`}
+                                      src={product.image_url_2}
+                                      alt={`${product.name} - 2`}
+                                      fit="contain"
+                                      className="h-full w-full"
+                                      imgClassName="p-0.5"
+                                    />
+                                    <span
+                                      dir="ltr"
+                                      className="absolute top-0.5 left-0.5 rounded bg-black/75 px-1 text-[9px] font-bold leading-tight text-white"
+                                    >
+                                      2
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div
+                                    title="وێنەی دووەم نییە"
+                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-white/15 bg-[#0A0A0B] text-[10px] font-semibold text-[#F8F7F4]/30"
+                                  >
+                                    2
+                                  </div>
+                                )}
                               </div>
                             </td>
 
@@ -1583,24 +1608,41 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                   <span>🔗 لینک</span>
                                 </button>
 
-                                <button
-                                  type="button"
-                                  disabled={uploadingRowId === product.id}
-                                  onClick={() => handleQuickImageClick(product)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
-                                  title="بارکردنی وێنە"
+                                <label
+                                  htmlFor={`img-upload-${product.id}`}
+                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37] ${
+                                    uploadingRowId === product.id ? 'pointer-events-none opacity-60' : ''
+                                  }`}
+                                  title="بارکردنی وێنەی یەکەم"
                                 >
+                                  <input
+                                    id={`img-upload-${product.id}`}
+                                    type="file"
+                                    accept="image/*"
+                                    disabled={uploadingRowId === product.id}
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) {
+                                        handleQuickImageFileChange(product, file);
+                                      }
+                                      e.currentTarget.value = '';
+                                    }}
+                                  />
                                   {uploadingRowId === product.id ? (
                                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
                                   ) : (
                                     <Camera className="h-3.5 w-3.5" />
                                   )}
                                   <span>📷 وێنە</span>
-                                </button>
+                                </label>
 
                                 <button
                                   type="button"
-                                  onClick={() => setDiscountProduct(product)}
+                                  onClick={() => {
+                                    setSelectedProductIds([]);
+                                    setDiscountProduct(product);
+                                  }}
                                   className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
                                   title="ڕێکخستنی داشکاندن"
                                 >
@@ -1611,6 +1653,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                 <button
                                   type="button"
                                   onClick={() => {
+                                    setSelectedProductIds([]);
                                     setEditingProduct(product);
                                     setIsFormOpen(true);
                                   }}

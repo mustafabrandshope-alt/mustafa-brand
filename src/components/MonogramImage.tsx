@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { getCategoryLabel, SupportedLang } from '../lib/format';
 import { BrandMonogramMark } from './StoreLogo';
 
 interface MonogramImageProps {
   src?: string | null;
+  imgKey?: string;
   alt: string;
   brand?: string;
   category?: string;
@@ -15,6 +16,7 @@ interface MonogramImageProps {
 
 export function MonogramImage({
   src,
+  imgKey,
   alt,
   brand,
   category,
@@ -24,6 +26,11 @@ export function MonogramImage({
   imgClassName = '',
 }: MonogramImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
   const showFallback = !src || hasError;
 
   if (showFallback) {
@@ -58,6 +65,7 @@ export function MonogramImage({
 
   return (
     <img
+      key={imgKey ?? src}
       src={src}
       alt={alt}
       referrerPolicy="no-referrer"
