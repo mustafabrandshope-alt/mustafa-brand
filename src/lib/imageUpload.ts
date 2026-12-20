@@ -83,7 +83,7 @@ export async function uploadProductImage(
       .replace(/^-+|-+$/g, '') || fallbackId;
 
   const uniqueTimestamp = Date.now();
-  const filePath = `${safeId}_${slot}_${uniqueTimestamp}.webp`;
+  const filePath = `products/${safeId}_img${slot}_${uniqueTimestamp}.webp`;
 
   const { error: uploadError } = await supabase.storage
     .from(STORE_CONFIG.STORAGE_BUCKET)
@@ -216,7 +216,9 @@ export async function removeProductImageIfOwned(imageUrl?: string | null): Promi
   if (
     !storagePath ||
     protectedPaths.includes(storagePath) ||
-    storagePath.startsWith('brand/cat_')
+    storagePath.startsWith('brand/cat_') ||
+    storagePath === 'product_1.webp' ||
+    storagePath === 'product_2.webp'
   ) {
     return;
   }

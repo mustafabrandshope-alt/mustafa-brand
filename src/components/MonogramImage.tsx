@@ -10,6 +10,7 @@ interface MonogramImageProps {
   category?: string;
   lang?: SupportedLang;
   fit?: 'cover' | 'contain';
+  loading?: 'eager' | 'lazy';
   className?: string;
   imgClassName?: string;
 }
@@ -22,6 +23,7 @@ export function MonogramImage({
   category,
   lang = 'ku',
   fit = 'cover',
+  loading = 'lazy',
   className = '',
   imgClassName = '',
 }: MonogramImageProps) {
@@ -71,8 +73,8 @@ export function MonogramImage({
       referrerPolicy="no-referrer"
       onError={() => setHasError(true)}
       className={`h-full w-full ${fitClass} ${imgClassName}`}
-      loading="lazy"
-      decoding="async"
+      loading={loading}
+      decoding={loading === 'eager' ? 'sync' : 'async'}
     />
   );
 }

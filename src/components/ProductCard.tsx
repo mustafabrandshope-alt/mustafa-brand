@@ -41,12 +41,15 @@ export const ProductCard = memo(function ProductCard({
       ? parseSizesList(product.specs)
       : [];
 
-  const [activeImageIndex, setActiveImageIndex] = useState<0 | 1>(0);
+  const [activeSlideIndex, setActiveSlideIndex] = useState<0 | 1>(0);
   const touchStartXRef = useRef<number | null>(null);
-  const showSecond = hasSecondImage && activeImageIndex === 1;
+  const showSecond = hasSecondImage && activeSlideIndex === 1;
+  const currentImageSrc = showSecond
+    ? product.image_url_2?.trim() || product.image_url?.trim() || null
+    : product.image_url?.trim() || null;
 
   useEffect(() => {
-    setActiveImageIndex(0);
+    setActiveSlideIndex(0);
     touchStartXRef.current = null;
   }, [product.id]);
 
@@ -58,13 +61,13 @@ export const ProductCard = memo(function ProductCard({
       onClick={() => onSelect(product)}
       className="group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#A1A1AA] hover:shadow-[0_12px_28px_-14px_rgba(17,17,17,0.16)] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]/60 dark:hover:shadow-[0_14px_32px_-14px_rgba(0,0,0,0.75)]"
     >
-      {/* Edge-to-Edge Studio Photo Showcase */}
+      {/* Edge-to-Edge Studio Photo Showcase (Unified Mobile & Desktop) */}
       <div
         onMouseEnter={() => {
-          if (hasSecondImage) setActiveImageIndex(1);
+          if (hasSecondImage) setActiveSlideIndex(1);
         }}
         onMouseLeave={() => {
-          if (hasSecondImage) setActiveImageIndex(0);
+          if (hasSecondImage) setActiveSlideIndex(0);
         }}
         onTouchStart={(e) => {
           if (!hasSecondImage) return;
@@ -77,52 +80,26 @@ export const ProductCard = memo(function ProductCard({
           touchStartXRef.current = null;
           if (Math.abs(delta) > 28) {
             e.stopPropagation();
-            setActiveImageIndex((prev) => (prev === 0 ? 1 : 0));
+            setActiveSlideIndex((prev) => (prev === 0 ? 1 : 0));
           }
         }}
         className="relative aspect-square w-full overflow-hidden rounded-t-2xl bg-white dark:bg-[#F4F4F5]"
       >
-        {/* Primary Image */}
-        <div
-          className={`absolute inset-0 transition-opacity duration-300 ease-out ${
-            hasSecondImage && showSecond ? 'opacity-0' : 'opacity-100'
-          }`}
-        >
+        <div className="absolute inset-0">
           <MonogramImage
-            key={`${product.id}-${product.image_url ?? ''}`}
-            imgKey={`${product.id}-${product.image_url ?? ''}`}
-            src={product.image_url}
-            alt={product.name}
+            key={`${product.id}-${currentImageSrc ?? ''}`}
+            imgKey={`${product.id}-${currentImageSrc ?? ''}`}
+            src={currentImageSrc}
+            alt={showSecond ? `${product.name} - 2` : product.name}
             brand={product.brand}
             category={product.category}
             lang={lang}
             fit="contain"
+            loading="eager"
             className="h-full w-full"
             imgClassName="p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100 transition-transform duration-200 ease-out group-hover:scale-[1.03]"
           />
         </div>
-
-        {/* Secondary Image */}
-        {hasSecondImage && (
-          <div
-            className={`absolute inset-0 transition-opacity duration-200 ease-out ${
-              showSecond ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            <MonogramImage
-              key={`${product.id}-${product.image_url_2 ?? ''}`}
-              imgKey={`${product.id}-${product.image_url_2 ?? ''}`}
-              src={product.image_url_2}
-              alt={`${product.name} - 2`}
-              brand={product.brand}
-              category={product.category}
-              lang={lang}
-              fit="contain"
-              className="h-full w-full"
-              imgClassName="p-2 brightness-[1.06] mix-blend-multiply dark:brightness-100"
-            />
-          </div>
-        )}
 
         {/* Discount % Tag (ONLY if discounted) */}
         {discounted && discountPct > 0 && (
@@ -157,7 +134,7 @@ export const ProductCard = memo(function ProductCard({
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              setActiveImageIndex((prev) => (prev === 0 ? 1 : 0));
+              setActiveSlideIndex((prev) => (prev === 0 ? 1 : 0));
             }}
             aria-label="Switch photo"
             className="absolute bottom-2 left-2 z-10 flex items-center gap-1 rounded-full bg-white/95 px-2 py-1 dark:bg-[#111114]/95"

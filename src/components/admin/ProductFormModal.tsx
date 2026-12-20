@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useRef, FormEvent, DragEvent, KeyboardEvent } from 'react';
-import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check } from 'lucide-react';
+import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check, Link2 } from 'lucide-react';
 import {
   getDiscountPercent,
   normalizeCategory,
@@ -8,7 +8,7 @@ import {
   sortSizesList,
 } from '../../lib/format';
 import { uploadProductImage } from '../../lib/imageUpload';
-import { STORE_CONFIG, supabase } from '../../lib/supabase';
+import { getProductShareUrl, STORE_CONFIG, supabase } from '../../lib/supabase';
 import {
   CATEGORIES,
   CategoryKey,
@@ -99,6 +99,7 @@ export function ProductFormModal({
   const [draggingSlot, setDraggingSlot] = useState<1 | 2 | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const [newSizeInput, setNewSizeInput] = useState('');
   const [shoePresets, setShoePresets] = useState<string[]>(() =>
@@ -202,6 +203,7 @@ export function ProductFormModal({
   useEffect(() => {
     if (!isOpen) return;
     setError(null);
+    setLinkCopied(false);
     setIsCustomBrandMode(false);
     setNewSizeInput('');
     draftUploadIdRef.current =
@@ -439,7 +441,9 @@ export function ProductFormModal({
         const { error: updateErr } = await supabase
           .from(STORE_CONFIG.PRODUCTS_TABLE)
           .update(payload)
-          .eq('id', editingProduct.id);
+          .eq('id', editingProduct.id)
+          .select('id')
+          .single();
         if (updateErr) throw updateErr;
       } else {
         const { error: insertErr } = await supabase
@@ -1168,22 +1172,55 @@ export function ProductFormModal({
             </p>
           )}
 
-          <div className="flex items-center justify-end gap-3 border-t border-white/10 pt-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-white/15 px-4 py-2 text-sm text-[#F8F7F4]/75 hover:text-[#F8F7F4]"
-            >
-              پاشگەزبوونەوە
-            </button>
-            <button
-              type="submit"
-              disabled={saving || uploadingSlot !== null}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              <span>{editingProduct ? 'نوێکردنەوە' : 'پاشەکەوتکردن'}</span>
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+            <div>
+              {editingProduct && (code.trim() || editingProduct.code.trim()) && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const targetCode = (code.trim() || editingProduct.code.trim());
+                    try {
+                      await navigator.clipboard?.writeText(getProductShareUrl(targetCode));
+                      setLinkCopied(true);
+                      window.setTimeout(() => setLinkCopied(false), 2000);
+                    } catch {
+                      setError('نەتوانرا لینکەکە کۆپی بکرێت.');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-xs font-medium text-[#F8F7F4]/75 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                >
+                  {linkCopied ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-400" />
+                      <span className="text-emerald-400">لینک کۆپی کرا</span>
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="h-3.5 w-3.5" />
+                      <span>🔗 کۆپی لینک</span>
+                    </>
+                  )}
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-white/15 px-4 py-2 text-sm text-[#F8F7F4]/75 hover:text-[#F8F7F4]"
+              >
+                پاشگەزبوونەوە
+              </button>
+              <button
+                type="submit"
+                disabled={saving || uploadingSlot !== null}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+              >
+                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{editingProduct ? 'نوێکردنەوە' : 'پاشەکەوتکردن'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>

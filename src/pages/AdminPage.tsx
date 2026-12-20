@@ -8,7 +8,6 @@ import {
   LogOut,
   ArrowRight,
   Loader2,
-  Camera,
   Tag,
   Pencil,
   Trash2,
@@ -16,7 +15,6 @@ import {
   AlertCircle,
   Check,
   Copy,
-  Link2,
   Package,
   ShoppingBag,
   Phone,
@@ -25,6 +23,9 @@ import {
   Eye,
   EyeOff,
   Minus,
+  ChevronLeft,
+  ChevronRight,
+  X,
 } from 'lucide-react';
 import {
   CATEGORY_SHOWCASE_IMAGES,
@@ -41,7 +42,6 @@ import {
   removeProductImageIfOwned,
   uploadCategoryImage,
   uploadHeroSlide,
-  uploadProductImage,
   uploadStoreLogo,
 } from '../lib/imageUpload';
 import {
@@ -52,7 +52,6 @@ import {
 } from '../lib/storeSettings';
 import {
   getCategoryStoragePath,
-  getProductShareUrl,
   STORE_CONFIG,
   supabase,
 } from '../lib/supabase';
@@ -185,8 +184,8 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
   const [deletingBusy, setDeletingBusy] = useState(false);
 
-  // Quick row image upload (isolated per product.id)
-  const [uploadingRowId, setUploadingRowId] = useState<string | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [isValuationModalOpen, setIsValuationModalOpen] = useState(false);
   const [actionFeedback, setActionFeedback] = useState<string | null>(null);
 
   // Store Settings, Logo, Hero Slides & Category Photos
@@ -337,32 +336,18 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     await supabase.auth.signOut();
   };
 
-  const handleQuickImageFileChange = async (target: Product, file?: File) => {
-    if (!file || !target?.id) return;
-    if (!file.type.startsWith('image/')) {
-      setProductsError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
-      return;
-    }
-
+  const openEditModal = (product: Product) => {
     setSelectedProductIds([]);
-    setUploadingRowId(target.id);
-    try {
-      const publicUrl = await uploadProductImage(file, target.id, 1);
-      const { error } = await supabase
-        .from(STORE_CONFIG.PRODUCTS_TABLE)
-        .update({ image_url: publicUrl })
-        .eq('id', target.id);
-      if (error) throw error;
-
-      setProducts((prev) =>
-        prev.map((p) => (p.id === target.id ? { ...p, image_url: publicUrl } : p))
-      );
-      showToast('وێنەی یەکەمی کاڵا بە سەرکەوتوویی نوێکرایەوە');
-    } catch (err: unknown) {
-      setProductsError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنە');
-    } finally {
-      setUploadingRowId(null);
-    }
+    setEditingProduct({
+      ...product,
+      specs: product.specs
+        ? {
+            ...product.specs,
+            ...(Array.isArray(product.specs.sizes) ? { sizes: [...product.specs.sizes] } : {}),
+          }
+        : null,
+    });
+    setIsFormOpen(true);
   };
 
   const handleSaveStoreSettings = async (overrideSettings?: StoreSettingsData) => {
@@ -843,27 +828,72 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
-  const handleCopyProductLink = async (code: string) => {
-    try {
-      await navigator.clipboard?.writeText(getProductShareUrl(code));
-      showToast('لینکی کاڵا کۆپی کرا');
-    } catch {
-      showToast('نەتوانرا لینکەکە کۆپی بکرێت');
-    }
-  };
-
   // KPI Metrics
   const kpis = useMemo(() => {
     const total = products.length;
     const discounted = products.filter((p) => hasActiveDiscount(p)).length;
     const missingImages = products.filter((p) => !p.image_url || !p.image_url.trim()).length;
-    const lowStock = products.filter((p) => p.stock_qty <= 2).length;
+    const lowStock = products.filter((p) => Number(p.stock_qty) <= 2).length;
     const totalValue = products.reduce(
-      (sum, p) => sum + Math.max(0, p.stock_qty) * Math.max(0, p.price),
+      (sum, p) =>
+        sum + Math.max(0, Number(p.stock_qty) || 0) * Math.max(0, Number(p.price) || 0),
       0
     );
     return { total, discounted, missingImages, lowStock, totalValue };
   }, [products]);
+
+  const categoryValuation = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; label: string; itemCount: number; totalPieces: number; totalValue: number }
+    >();
+
+    activeCategories.forEach((cat) => {
+      map.set(cat.key, {
+        key: cat.key,
+        label: getCategoryLabel(cat.key, 'ku', activeCategories),
+        itemCount: 0,
+        totalPieces: 0,
+        totalValue: 0,
+      });
+    });
+
+    products.forEach((p) => {
+      const catKey = normalizeCategory(p.category);
+      const qty = Math.max(0, Number(p.stock_qty) || 0);
+      const unitPrice = Math.max(0, Number(p.price) || 0);
+      const existing = map.get(catKey);
+      if (existing) {
+        existing.itemCount += 1;
+        existing.totalPieces += qty;
+        existing.totalValue += qty * unitPrice;
+      } else {
+        map.set(catKey, {
+          key: catKey,
+          label: getCategoryLabel(catKey, 'ku', activeCategories),
+          itemCount: 1,
+          totalPieces: qty,
+          totalValue: qty * unitPrice,
+        });
+      }
+    });
+
+    const rows = Array.from(map.values());
+    const grandItems = rows.reduce((sum, r) => sum + r.itemCount, 0);
+    const grandPieces = rows.reduce((sum, r) => sum + r.totalPieces, 0);
+    const grandValue = rows.reduce((sum, r) => sum + r.totalValue, 0);
+
+    return { rows, grandItems, grandPieces, grandValue };
+  }, [products, activeCategories]);
+
+  const handleKpiFilterClick = (filter: AdminQuickFilter) => {
+    setActiveTab('products');
+    setSearchQuery('');
+    setCategoryFilter('all');
+    setBrandFilter('all');
+    setQuickFilter(filter);
+    setCurrentPage(1);
+  };
 
   const brands = useMemo(() => {
     const map = new Map<string, string>();
@@ -910,7 +940,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       if (quickFilter === 'missing_images' && p.image_url && p.image_url.trim()) {
         return false;
       }
-      if (quickFilter === 'low_stock' && p.stock_qty > 2) {
+      if (quickFilter === 'low_stock' && Number(p.stock_qty) > 2) {
         return false;
       }
       if (quickFilter === 'missing_sizes') {
@@ -925,6 +955,20 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       return true;
     });
   }, [products, searchQuery, categoryFilter, brandFilter, quickFilter]);
+
+  const ADMIN_PAGE_SIZE = 25;
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, categoryFilter, brandFilter, quickFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredProducts.length / ADMIN_PAGE_SIZE));
+  const safePage = Math.min(Math.max(1, currentPage), totalPages);
+  const pageStartIndex = (safePage - 1) * ADMIN_PAGE_SIZE;
+  const paginatedProducts = useMemo(
+    () => filteredProducts.slice(pageStartIndex, pageStartIndex + ADMIN_PAGE_SIZE),
+    [filteredProducts, pageStartIndex]
+  );
 
   const filteredOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -1069,42 +1113,81 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
-        {/* KPI Summary Cards */}
+        {/* KPI Summary Cards (Interactive Filter Shortcuts + Valuation Modal) */}
         <section className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+          <button
+            type="button"
+            onClick={() => handleKpiFilterClick('all')}
+            className={`cursor-pointer rounded-xl border bg-[#131317] p-4 text-start transition hover:border-white/40 ${
+              activeTab === 'products' && quickFilter === 'all'
+                ? 'border-white/50 ring-1 ring-white/25'
+                : 'border-white/10'
+            }`}
+          >
             <p className="text-xs text-[#F8F7F4]/60">کۆی کاڵاکان</p>
             <p className="mt-2 font-tabular text-2xl font-bold text-[#F8F7F4]">
               {formatNumber(kpis.total)}
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+          <button
+            type="button"
+            onClick={() => handleKpiFilterClick('discounts')}
+            className={`cursor-pointer rounded-xl border bg-[#131317] p-4 text-start transition hover:border-white/40 ${
+              activeTab === 'products' && quickFilter === 'discounts'
+                ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/40'
+                : 'border-white/10'
+            }`}
+          >
             <p className="text-xs text-[#F8F7F4]/60">لە داشکاندندان</p>
             <p className="mt-2 font-tabular text-2xl font-bold text-[#D4AF37]">
               {formatNumber(kpis.discounted)}
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+          <button
+            type="button"
+            onClick={() => handleKpiFilterClick('missing_images')}
+            className={`cursor-pointer rounded-xl border bg-[#131317] p-4 text-start transition hover:border-white/40 ${
+              activeTab === 'products' && quickFilter === 'missing_images'
+                ? 'border-amber-400 ring-1 ring-amber-400/40'
+                : 'border-white/10'
+            }`}
+          >
             <p className="text-xs text-[#F8F7F4]/60">بێ وێنە</p>
             <p className="mt-2 font-tabular text-2xl font-bold text-amber-400">
               {formatNumber(kpis.missingImages)}
             </p>
-          </div>
+          </button>
 
-          <div className="rounded-xl border border-white/10 bg-[#131317] p-4">
+          <button
+            type="button"
+            onClick={() => handleKpiFilterClick('low_stock')}
+            className={`cursor-pointer rounded-xl border bg-[#131317] p-4 text-start transition hover:border-white/40 ${
+              activeTab === 'products' && quickFilter === 'low_stock'
+                ? 'border-[#FCA5A5] ring-1 ring-[#FCA5A5]/40'
+                : 'border-white/10'
+            }`}
+          >
             <p className="text-xs text-[#F8F7F4]/60">کەمی کۆگا (≤ ٢)</p>
             <p className="mt-2 font-tabular text-2xl font-bold text-[#FCA5A5]">
               {formatNumber(kpis.lowStock)}
             </p>
-          </div>
+          </button>
 
-          <div className="col-span-2 rounded-xl border border-[#D4AF37]/25 bg-[#131317] p-4 sm:col-span-1">
-            <p className="text-xs text-[#F8F7F4]/60">بەهای کۆگا</p>
+          <button
+            type="button"
+            onClick={() => setIsValuationModalOpen(true)}
+            className="col-span-2 cursor-pointer rounded-xl border border-[#D4AF37]/30 bg-[#131317] p-4 text-start transition hover:border-[#D4AF37] hover:bg-[#17171D] sm:col-span-1"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-[#F8F7F4]/60">بەهای کۆگا</p>
+              <span className="text-[10px] font-medium text-[#D4AF37]/80">وردەکاری</span>
+            </div>
             <p dir="ltr" className="mt-2 font-tabular text-lg font-bold text-[#D4AF37] text-right">
               {formatIQD(kpis.totalValue)}
             </p>
-          </div>
+          </button>
         </section>
 
         {/* Primary Section Tabs: Products vs Orders vs Store Settings */}
@@ -1180,6 +1263,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                 <button
                   type="button"
                   onClick={() => {
+                    setSelectedProductIds([]);
                     setEditingProduct(null);
                     setIsFormOpen(true);
                   }}
@@ -1272,7 +1356,10 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                   <button
                     key={tab.key}
                     type="button"
-                    onClick={() => setQuickFilter(tab.key)}
+                    onClick={() => {
+                      setQuickFilter(tab.key);
+                      setCurrentPage(1);
+                    }}
                     className={`rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors ${
                       quickFilter === tab.key
                         ? 'bg-[#D4AF37] text-[#0A0A0B] font-semibold'
@@ -1420,7 +1507,8 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                   </p>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
+                <>
+                  <div className="overflow-x-auto">
                   <table className="w-full text-right text-sm">
                     <thead className="border-b border-white/10 bg-[#0A0A0B] text-xs text-[#F8F7F4]/65">
                       <tr>
@@ -1429,14 +1517,20 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             type="checkbox"
                             aria-label="هەڵبژاردنی هەموو کاڵاکان"
                             checked={
-                              filteredProducts.length > 0 &&
-                              filteredProducts.every((p) => selectedProductIds.includes(p.id))
+                              paginatedProducts.length > 0 &&
+                              paginatedProducts.every((p) => selectedProductIds.includes(p.id))
                             }
                             onChange={(e) => {
                               if (e.target.checked) {
-                                setSelectedProductIds(filteredProducts.map((p) => p.id));
+                                const pageIds = paginatedProducts.map((p) => p.id);
+                                setSelectedProductIds((prev) =>
+                                  Array.from(new Set([...prev, ...pageIds]))
+                                );
                               } else {
-                                setSelectedProductIds([]);
+                                const pageIdSet = new Set(paginatedProducts.map((p) => p.id));
+                                setSelectedProductIds((prev) =>
+                                  prev.filter((id) => !pageIdSet.has(id))
+                                );
                               }
                             }}
                             className="h-4 w-4 accent-[#D4AF37]"
@@ -1452,7 +1546,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/10">
-                      {filteredProducts.map((product) => {
+                      {paginatedProducts.map((product) => {
                         const discounted = hasActiveDiscount(product);
                         const pct = getDiscountPercent(product.price, product.discount_price);
                         const isSelected = selectedProductIds.includes(product.id);
@@ -1475,14 +1569,20 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3">
-                              <div className="flex items-center gap-1.5">
-                                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white">
+                              <button
+                                type="button"
+                                onClick={() => openEditModal(product)}
+                                title="کلیک بکە بۆ دەستکاری و گۆڕینی وێنەکان"
+                                className="group flex items-center gap-1.5 rounded-lg p-0.5 transition-opacity hover:opacity-90 focus:outline-none focus:ring-2 focus:ring-[#D4AF37]/60"
+                              >
+                                <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white transition-colors group-hover:border-[#D4AF37]">
                                   <MonogramImage
                                     key={`${product.id}-1-${product.image_url ?? ''}`}
                                     imgKey={`${product.id}-1-${product.image_url ?? ''}`}
                                     src={product.image_url}
                                     alt={`${product.name} - 1`}
                                     fit="contain"
+                                    loading="eager"
                                     className="h-full w-full"
                                     imgClassName="p-0.5"
                                   />
@@ -1495,13 +1595,14 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                 </div>
 
                                 {product.image_url_2 && product.image_url_2.trim() ? (
-                                  <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white">
+                                  <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white transition-colors group-hover:border-[#D4AF37]">
                                     <MonogramImage
                                       key={`${product.id}-2-${product.image_url_2}`}
                                       imgKey={`${product.id}-2-${product.image_url_2}`}
                                       src={product.image_url_2}
                                       alt={`${product.name} - 2`}
                                       fit="contain"
+                                      loading="eager"
                                       className="h-full w-full"
                                       imgClassName="p-0.5"
                                     />
@@ -1513,14 +1614,11 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                     </span>
                                   </div>
                                 ) : (
-                                  <div
-                                    title="وێنەی دووەم نییە"
-                                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-white/15 bg-[#0A0A0B] text-[10px] font-semibold text-[#F8F7F4]/30"
-                                  >
+                                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-dashed border-white/15 bg-[#0A0A0B] text-[10px] font-semibold text-[#F8F7F4]/30 transition-colors group-hover:border-[#D4AF37]/60 group-hover:text-[#D4AF37]/80">
                                     2
                                   </div>
                                 )}
-                              </div>
+                              </button>
                             </td>
 
                             <td className="px-4 py-3 max-w-[260px]">
@@ -1546,36 +1644,43 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3 whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0A0A0B] px-1.5 py-1">
-                                <button
-                                  type="button"
-                                  disabled={updatingStockId === product.id || product.stock_qty <= 0}
-                                  onClick={() => handleInlineStockAdjust(product, -1)}
-                                  aria-label="کەمکردنەوەی کۆگا"
-                                  className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#F8F7F4] disabled:opacity-30"
-                                >
-                                  <Minus className="h-3 w-3" />
-                                </button>
-                                <span
-                                  className={`min-w-[24px] text-center font-tabular text-xs font-semibold ${
-                                    product.stock_qty <= 0
-                                      ? 'text-[#DC2626]'
-                                      : product.stock_qty <= 2
-                                      ? 'text-amber-400'
-                                      : 'text-emerald-400'
-                                  }`}
-                                >
-                                  {product.stock_qty}
-                                </span>
-                                <button
-                                  type="button"
-                                  disabled={updatingStockId === product.id}
-                                  onClick={() => handleInlineStockAdjust(product, 1)}
-                                  aria-label="زیادکردنی کۆگا"
-                                  className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#D4AF37] disabled:opacity-30"
-                                >
-                                  <Plus className="h-3 w-3" />
-                                </button>
+                              <div className="flex flex-col items-start gap-1">
+                                <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0A0A0B] px-1.5 py-1">
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === product.id || Number(product.stock_qty) <= 0}
+                                    onClick={() => handleInlineStockAdjust(product, -1)}
+                                    aria-label="کەمکردنەوەی کۆگا"
+                                    className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#F8F7F4] disabled:opacity-30"
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </button>
+                                  <span
+                                    className={`min-w-[24px] text-center font-tabular text-xs font-semibold ${
+                                      Number(product.stock_qty) <= 0
+                                        ? 'text-[#FCA5A5]'
+                                        : Number(product.stock_qty) <= 2
+                                        ? 'text-amber-400'
+                                        : 'text-emerald-400'
+                                    }`}
+                                  >
+                                    {Number(product.stock_qty) || 0}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === product.id}
+                                    onClick={() => handleInlineStockAdjust(product, 1)}
+                                    aria-label="زیادکردنی کۆگا"
+                                    className="flex h-6 w-6 items-center justify-center rounded text-[#F8F7F4]/70 hover:bg-white/10 hover:text-[#D4AF37] disabled:opacity-30"
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </button>
+                                </div>
+                                {Number(product.stock_qty) <= 0 && (
+                                  <span className="rounded bg-[#DC2626]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FCA5A5]">
+                                    نەماوە
+                                  </span>
+                                )}
                               </div>
                             </td>
 
@@ -1600,45 +1705,6 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                               <div className="flex items-center gap-1.5">
                                 <button
                                   type="button"
-                                  onClick={() => handleCopyProductLink(product.code)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
-                                  title="کۆپیکردنی لینکی کاڵا"
-                                >
-                                  <Link2 className="h-3.5 w-3.5" />
-                                  <span>🔗 لینک</span>
-                                </button>
-
-                                <label
-                                  htmlFor={`img-upload-${product.id}`}
-                                  className={`inline-flex cursor-pointer items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37] ${
-                                    uploadingRowId === product.id ? 'pointer-events-none opacity-60' : ''
-                                  }`}
-                                  title="بارکردنی وێنەی یەکەم"
-                                >
-                                  <input
-                                    id={`img-upload-${product.id}`}
-                                    type="file"
-                                    accept="image/*"
-                                    disabled={uploadingRowId === product.id}
-                                    className="hidden"
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) {
-                                        handleQuickImageFileChange(product, file);
-                                      }
-                                      e.currentTarget.value = '';
-                                    }}
-                                  />
-                                  {uploadingRowId === product.id ? (
-                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                  ) : (
-                                    <Camera className="h-3.5 w-3.5" />
-                                  )}
-                                  <span>📷 وێنە</span>
-                                </label>
-
-                                <button
-                                  type="button"
                                   onClick={() => {
                                     setSelectedProductIds([]);
                                     setDiscountProduct(product);
@@ -1652,11 +1718,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setSelectedProductIds([]);
-                                    setEditingProduct(product);
-                                    setIsFormOpen(true);
-                                  }}
+                                  onClick={() => openEditModal(product)}
                                   className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
                                   title="دەستکاری"
                                 >
@@ -1681,6 +1743,44 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                     </tbody>
                   </table>
                 </div>
+
+                {/* Pagination Bar (25 items per page) */}
+                {filteredProducts.length > ADMIN_PAGE_SIZE && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0A0A0B]/60 px-4 py-3 text-xs text-[#F8F7F4]/75">
+                    <span className="font-tabular">
+                      پیشاندانی {formatNumber(pageStartIndex + 1)}–
+                      {formatNumber(Math.min(pageStartIndex + ADMIN_PAGE_SIZE, filteredProducts.length))}{' '}
+                      لە {formatNumber(filteredProducts.length)} کاڵا
+                    </span>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#131317] px-3 py-1.5 text-xs font-medium text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <ChevronRight className="h-3.5 w-3.5" />
+                        <span>پێشوو</span>
+                      </button>
+
+                      <span className="min-w-[84px] text-center font-tabular text-xs font-semibold text-[#D4AF37]">
+                        لاپەڕە {formatNumber(safePage)} لە {formatNumber(totalPages)}
+                      </span>
+
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#131317] px-3 py-1.5 text-xs font-medium text-[#F8F7F4] transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <span>دواتر</span>
+                        <ChevronLeft className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+                </>
               )}
             </section>
           </>
@@ -1966,6 +2066,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
       {/* Modals */}
       <ProductFormModal
+        key={editingProduct?.id ?? 'new'}
         isOpen={isFormOpen}
         editingProduct={editingProduct}
         availableBrands={mergedAvailableBrands}
@@ -2109,6 +2210,112 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               >
                 {bulkBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>بەڵێ، هەموویان بسڕەوە</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Category Inventory Valuation Modal (Accounting Breakdown) */}
+      {isValuationModalOpen && (
+        <div
+          onClick={() => setIsValuationModalOpen(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label="بەهای کۆگا بەپێی بەشەکان"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border border-[#D4AF37]/30 bg-[#131317] text-[#F8F7F4] shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-white/10 px-6 py-4">
+              <div>
+                <h3 className="text-base font-bold text-[#F8F7F4]">
+                  ڕاپۆرتی بەهای کۆگا بەپێی بەشەکان
+                </h3>
+                <p className="mt-0.5 text-xs text-[#F8F7F4]/55">
+                  ژمارەی کاڵا، کۆی دانەکان و کۆی بەها بە دیناری عێراقی (لەسەر بنەمای نرخی ئەسڵی)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsValuationModalOpen(false)}
+                aria-label="داخستن"
+                className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 text-[#F8F7F4]/70 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[65vh] overflow-y-auto">
+              <table className="w-full text-right text-sm">
+                <thead className="sticky top-0 border-b border-white/10 bg-[#0A0A0B] text-xs text-[#F8F7F4]/65">
+                  <tr>
+                    <th className="px-5 py-3">بەش</th>
+                    <th className="px-4 py-3 text-center">ژمارەی کاڵا</th>
+                    <th className="px-4 py-3 text-center">کۆی دانەکان</th>
+                    <th className="px-5 py-3 text-left">بەها (IQD)</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/10">
+                  {categoryValuation.rows.map((row) => (
+                    <tr
+                      key={row.key}
+                      onClick={() => {
+                        setActiveTab('products');
+                        setSearchQuery('');
+                        setBrandFilter('all');
+                        setQuickFilter('all');
+                        setCategoryFilter(row.key);
+                        setCurrentPage(1);
+                        setIsValuationModalOpen(false);
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-white/[0.04]"
+                      title={`پیشاندانی کاڵاکانی ${row.label}`}
+                    >
+                      <td className="px-5 py-3 font-medium text-[#F8F7F4]">{row.label}</td>
+                      <td className="px-4 py-3 text-center font-tabular text-xs text-[#F8F7F4]/80">
+                        {formatNumber(row.itemCount)}
+                      </td>
+                      <td className="px-4 py-3 text-center font-tabular text-xs text-[#F8F7F4]/80">
+                        {formatNumber(row.totalPieces)}
+                      </td>
+                      <td
+                        dir="ltr"
+                        className="px-5 py-3 text-left font-tabular text-xs font-semibold text-[#D4AF37]"
+                      >
+                        {formatIQD(row.totalValue)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot className="border-t border-[#D4AF37]/30 bg-[#0A0A0B]">
+                  <tr>
+                    <td className="px-5 py-3.5 font-bold text-[#F8F7F4]">کۆی گشتی</td>
+                    <td className="px-4 py-3.5 text-center font-tabular text-sm font-bold text-[#F8F7F4]">
+                      {formatNumber(categoryValuation.grandItems)}
+                    </td>
+                    <td className="px-4 py-3.5 text-center font-tabular text-sm font-bold text-[#F8F7F4]">
+                      {formatNumber(categoryValuation.grandPieces)}
+                    </td>
+                    <td
+                      dir="ltr"
+                      className="px-5 py-3.5 text-left font-tabular text-sm font-bold text-[#D4AF37]"
+                    >
+                      {formatIQD(categoryValuation.grandValue)}
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <div className="flex items-center justify-end border-t border-white/10 px-6 py-3.5">
+              <button
+                type="button"
+                onClick={() => setIsValuationModalOpen(false)}
+                className="rounded-lg border border-white/15 bg-[#0A0A0B] px-4 py-2 text-xs font-medium text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+              >
+                داخستن
               </button>
             </div>
           </div>
