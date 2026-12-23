@@ -10,9 +10,16 @@ export interface PerfumeSpecs {
   volume_ml?: string;
 }
 
+export interface ProductColorVariant {
+  name: string;
+  hex: string;
+  image_url: string;
+}
+
 export interface ApparelSpecs {
   sizes?: string[] | string;
   material_fit?: string;
+  colors?: ProductColorVariant[];
 }
 
 export interface WatchSpecs {
@@ -52,6 +59,8 @@ export interface CartItem {
   product: Product;
   quantity: number;
   selectedSize?: string;
+  selectedColor?: string;
+  selectedColorImage?: string;
 }
 
 export type OrderStatus =
@@ -75,6 +84,7 @@ export interface OrderLineItem {
   code: string;
   brand: string;
   selected_size?: string | null;
+  selected_color?: string | null;
   quantity: number;
   unit_price: number;
   line_total: number;

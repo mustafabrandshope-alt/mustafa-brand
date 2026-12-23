@@ -85,6 +85,7 @@ export interface StorefrontCopy {
   moveToCart: string;
   selectSize: string;
   selectSizeRequired: string;
+  selectColor: string;
   addToCart: string;
   notifyWhatsapp: string;
   copyLink: string;
@@ -109,6 +110,7 @@ export interface StorefrontCopy {
   cartEmptyTitle: string;
   cartEmptyDesc: string;
   sizeLabel: string;
+  colorLabel: string;
   itemsSubtotal: string;
   totalSavings: string;
   deliveryFee: string;
@@ -221,6 +223,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     moveToCart: 'زیادکردن بۆ سەبەتە',
     selectSize: 'قەبارە هەڵبژێرە *',
     selectSizeRequired: 'تکایە سەرەتا قەبارەیەک هەڵبژێرە.',
+    selectColor: 'ڕەنگ هەڵبژێرە',
     addToCart: 'زیادکردن بۆ سەبەتە',
     notifyWhatsapp: 'ئاگادارکردنەوە لە واتساپ',
     copyLink: 'کۆپیکردنی لینک',
@@ -245,6 +248,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     cartEmptyTitle: 'سەبەتەکەت بەتاڵە',
     cartEmptyDesc: 'کاڵا دڵخوازەکانت زیاد بکە بۆ ناردنی داواکاری لە واتساپ.',
     sizeLabel: 'قەبارە',
+    colorLabel: 'ڕەنگ',
     itemsSubtotal: 'کۆی کاڵاکان',
     totalSavings: 'کۆی پاشەکەوت',
     deliveryFee: 'کرێی گەیاندن',
@@ -367,6 +371,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     moveToCart: 'أضف للسلة',
     selectSize: 'اختر المقاس *',
     selectSizeRequired: 'يرجى اختيار المقاس أولاً.',
+    selectColor: 'اختر اللون',
     addToCart: 'إضافة إلى السلة',
     notifyWhatsapp: 'إبلاغي عبر واتساب',
     copyLink: 'نسخ الرابط',
@@ -391,6 +396,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     cartEmptyTitle: 'سلتك فارغة',
     cartEmptyDesc: 'أضف منتجاتك المفضلة لإرسال الطلب مباشرة عبر واتساب.',
     sizeLabel: 'المقاس',
+    colorLabel: 'اللون',
     itemsSubtotal: 'مجموع المنتجات',
     totalSavings: 'إجمالي الخصم',
     deliveryFee: 'أجور التوصيل',
@@ -513,6 +519,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     moveToCart: 'Add to Bag',
     selectSize: 'Select Size *',
     selectSizeRequired: 'Please select a size first.',
+    selectColor: 'Select Color',
     addToCart: 'Add to Bag',
     notifyWhatsapp: 'Notify via WhatsApp',
     copyLink: 'Copy Link',
@@ -537,6 +544,7 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     cartEmptyTitle: 'Your bag is empty',
     cartEmptyDesc: 'Add items to place your order directly via WhatsApp.',
     sizeLabel: 'Size',
+    colorLabel: 'Color',
     itemsSubtotal: 'Subtotal',
     totalSavings: 'Discount Savings',
     deliveryFee: 'Delivery Fee',

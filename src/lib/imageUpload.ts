@@ -104,6 +104,43 @@ export async function uploadProductImage(
   return `${data.publicUrl}?v=${uniqueTimestamp}`;
 }
 
+export async function uploadProductColorImage(
+  file: File,
+  productId: string
+): Promise<string> {
+  const webpBlob = await compressImageToWebP(file, MAX_DIMENSION, WEBP_QUALITY);
+  const fallbackId =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const safeId =
+    (productId || fallbackId)
+      .trim()
+      .replace(/[^a-zA-Z0-9_-]+/g, '-')
+      .replace(/^-+|-+$/g, '') || fallbackId;
+
+  const uniqueTimestamp = Date.now();
+  const filePath = `products/${safeId}_color_${uniqueTimestamp}.webp`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .upload(filePath, webpBlob, {
+      contentType: 'image/webp',
+      cacheControl: '3600',
+      upsert: false,
+    });
+
+  if (uploadError) {
+    throw new Error(`هەڵە لە بارکردنی وێنەی ڕەنگ: ${uploadError.message}`);
+  }
+
+  const { data } = supabase.storage
+    .from(STORE_CONFIG.STORAGE_BUCKET)
+    .getPublicUrl(filePath);
+
+  return `${data.publicUrl}?v=${uniqueTimestamp}`;
+}
+
 export async function uploadStoreLogo(file: File): Promise<string> {
   const webpBlob = await compressImageToWebP(file, 600, 0.9);
 

@@ -5,6 +5,7 @@ import {
   getDiscountPercent,
   hasActiveDiscount,
   normalizeCategory,
+  parseColorVariants,
   parseSizesList,
   SupportedLang,
 } from '../lib/format';
@@ -16,8 +17,13 @@ interface ProductCardProps {
   product: Product;
   lang: SupportedLang;
   isWishlisted: boolean;
-  onSelect: (product: Product) => void;
-  onAddToCart: (product: Product, selectedSize?: string) => void;
+  onSelect: (product: Product, colorName?: string) => void;
+  onAddToCart: (
+    product: Product,
+    selectedSize?: string,
+    selectedColor?: string,
+    selectedColorImage?: string
+  ) => void;
   onToggleWishlist: (productId: string) => void;
 }
 
@@ -40,16 +46,29 @@ export const ProductCard = memo(function ProductCard({
     normalizedCat === 'clothes' || normalizedCat === 'shoes'
       ? parseSizesList(product.specs)
       : [];
+  const colorVariants = parseColorVariants(product.specs);
+  const visibleColors = colorVariants.slice(0, 6);
+  const extraColorCount = Math.max(0, colorVariants.length - visibleColors.length);
 
   const [activeSlideIndex, setActiveSlideIndex] = useState<0 | 1>(0);
+  const [selectedColorIdx, setSelectedColorIdx] = useState<number | null>(null);
   const touchStartXRef = useRef<number | null>(null);
-  const showSecond = hasSecondImage && activeSlideIndex === 1;
-  const currentImageSrc = showSecond
+
+  const selectedColorVariant =
+    selectedColorIdx !== null && colorVariants[selectedColorIdx]
+      ? colorVariants[selectedColorIdx]
+      : null;
+
+  const showSecond = !selectedColorVariant?.image_url && hasSecondImage && activeSlideIndex === 1;
+  const currentImageSrc = selectedColorVariant?.image_url
+    ? selectedColorVariant.image_url
+    : showSecond
     ? product.image_url_2?.trim() || product.image_url?.trim() || null
     : product.image_url?.trim() || null;
 
   useEffect(() => {
     setActiveSlideIndex(0);
+    setSelectedColorIdx(null);
     touchStartXRef.current = null;
   }, [product.id]);
 
@@ -58,23 +77,23 @@ export const ProductCard = memo(function ProductCard({
 
   return (
     <article
-      onClick={() => onSelect(product)}
+      onClick={() => onSelect(product, selectedColorVariant?.name || undefined)}
       className="group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#A1A1AA] hover:shadow-[0_12px_28px_-14px_rgba(17,17,17,0.16)] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]/60 dark:hover:shadow-[0_14px_32px_-14px_rgba(0,0,0,0.75)]"
     >
       {/* Edge-to-Edge Studio Photo Showcase (Unified Mobile & Desktop) */}
       <div
         onMouseEnter={() => {
-          if (hasSecondImage) setActiveSlideIndex(1);
+          if (hasSecondImage && !selectedColorVariant?.image_url) setActiveSlideIndex(1);
         }}
         onMouseLeave={() => {
-          if (hasSecondImage) setActiveSlideIndex(0);
+          if (hasSecondImage && !selectedColorVariant?.image_url) setActiveSlideIndex(0);
         }}
         onTouchStart={(e) => {
-          if (!hasSecondImage) return;
+          if (!hasSecondImage || selectedColorVariant?.image_url) return;
           touchStartXRef.current = e.touches[0]?.clientX ?? null;
         }}
         onTouchEnd={(e) => {
-          if (!hasSecondImage || touchStartXRef.current === null) return;
+          if (!hasSecondImage || selectedColorVariant?.image_url || touchStartXRef.current === null) return;
           const endX = e.changedTouches[0]?.clientX ?? touchStartXRef.current;
           const delta = endX - touchStartXRef.current;
           touchStartXRef.current = null;
@@ -128,8 +147,8 @@ export const ProductCard = memo(function ProductCard({
           <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-current' : ''}`} />
         </button>
 
-        {/* Subtle Dual-Image Swipe/Hover Dots */}
-        {hasSecondImage && (
+        {/* Subtle Dual-Image Swipe/Hover Dots (hidden when color photo is actively chosen) */}
+        {hasSecondImage && !selectedColorVariant?.image_url && (
           <button
             type="button"
             onClick={(e) => {
@@ -157,9 +176,47 @@ export const ProductCard = memo(function ProductCard({
         )}
       </div>
 
-      {/* Card Content: Price -> Name (max 2 lines) -> Optional Low Stock -> Bottom Pill CTA */}
+      {/* Card Content: Swatches (optional) -> Price -> Name (max 2 lines) -> Optional Low Stock -> Bottom Pill CTA */}
       <div className="flex flex-1 flex-col justify-between p-2.5 sm:p-3">
         <div>
+          {visibleColors.length > 0 && (
+            <div
+              className="mb-1.5 flex items-center gap-1.5"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {visibleColors.map((cv, idx) => {
+                const isSelected = selectedColorIdx === idx;
+                return (
+                  <button
+                    key={`${cv.name}-${cv.hex}-${idx}`}
+                    type="button"
+                    title={cv.name || undefined}
+                    aria-label={cv.name || `Color ${idx + 1}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setSelectedColorIdx(idx);
+                      setActiveSlideIndex(0);
+                    }}
+                    className={`h-3.5 w-3.5 shrink-0 rounded-full border transition-all ${
+                      isSelected
+                        ? 'scale-110 border-[#111111] ring-2 ring-[#111111]/80 ring-offset-1 dark:border-white dark:ring-white dark:ring-offset-[#141417]'
+                        : 'border-black/20 hover:scale-110 dark:border-white/30'
+                    }`}
+                    style={{ backgroundColor: cv.hex || '#111111' }}
+                  />
+                );
+              })}
+              {extraColorCount > 0 && (
+                <span
+                  dir="ltr"
+                  className="font-tabular text-[10px] font-medium text-[#71717A] dark:text-[#A1A1AA]"
+                >
+                  +{extraColorCount}
+                </span>
+              )}
+            </div>
+          )}
+
           <div className="flex flex-wrap items-baseline gap-1.5">
             {discounted ? (
               <>
@@ -230,9 +287,14 @@ export const ProductCard = memo(function ProductCard({
               onClick={(e) => {
                 e.stopPropagation();
                 if (sizes.length > 0) {
-                  onSelect(product);
+                  onSelect(product, selectedColorVariant?.name || undefined);
                 } else {
-                  onAddToCart(product);
+                  onAddToCart(
+                    product,
+                    undefined,
+                    selectedColorVariant?.name || undefined,
+                    selectedColorVariant?.image_url || undefined
+                  );
                 }
               }}
               className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#27272A] active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7]"

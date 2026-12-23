@@ -1,4 +1,11 @@
-import { CATEGORIES, CategoryKey, Product, ProductSpecs, StoreCategory } from '../types/product';
+import {
+  CATEGORIES,
+  CategoryKey,
+  Product,
+  ProductColorVariant,
+  ProductSpecs,
+  StoreCategory,
+} from '../types/product';
 
 export type SupportedLang = 'ku' | 'ar' | 'en';
 
@@ -111,6 +118,22 @@ export function parseSizesList(specs?: ProductSpecs | null): string[] {
       .filter(Boolean);
   }
   return [];
+}
+
+export function parseColorVariants(specs?: ProductSpecs | null): ProductColorVariant[] {
+  const raw = specs?.colors;
+  if (!Array.isArray(raw)) return [];
+  const result: ProductColorVariant[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const name = typeof item.name === 'string' ? item.name.trim() : '';
+    const imageUrl = typeof item.image_url === 'string' ? item.image_url.trim() : '';
+    const rawHex = typeof item.hex === 'string' ? item.hex.trim() : '';
+    const hex = /^#[0-9a-fA-F]{3,8}$/.test(rawHex) ? rawHex : '#111111';
+    if (!name && !imageUrl) continue;
+    result.push({ name, hex, image_url: imageUrl });
+  }
+  return result;
 }
 
 export function normalizePerfumeVolume(raw?: string | null): string {

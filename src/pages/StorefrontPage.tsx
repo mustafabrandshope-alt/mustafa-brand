@@ -179,6 +179,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const heroDidSwipeRef = useRef(false);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [preselectedColor, setPreselectedColor] = useState<string | undefined>(undefined);
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
@@ -572,40 +573,84 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     );
   }, []);
 
-  const handleAddToCart = useCallback((product: Product, selectedSize?: string) => {
-    if (product.stock_qty <= 0) return;
-    const normalizedSize = selectedSize?.trim() || undefined;
-
-    setCart((prev) => {
-      const existing = prev.find(
-        (item) => item.product.id === product.id && item.selectedSize === normalizedSize
-      );
-      if (existing) {
-        const nextQty = Math.min(product.stock_qty, existing.quantity + 1);
-        return prev.map((item) =>
-          item.product.id === product.id && item.selectedSize === normalizedSize
-            ? { ...item, product, quantity: nextQty }
-            : item
-        );
-      }
-      return [...prev, { product, quantity: 1, selectedSize: normalizedSize }];
-    });
-
-    setAddedToast(normalizedSize ? `${product.name} (${normalizedSize})` : product.name);
-    window.setTimeout(() => {
-      setAddedToast((curr) => (curr?.startsWith(product.name) ? null : curr));
-    }, 2400);
+  const openProductModal = useCallback((product: Product, colorName?: string) => {
+    setSelectedProduct(product);
+    setPreselectedColor(colorName?.trim() || undefined);
   }, []);
+
+  const handleAddToCart = useCallback(
+    (
+      product: Product,
+      selectedSize?: string,
+      selectedColor?: string,
+      selectedColorImage?: string
+    ) => {
+      if (product.stock_qty <= 0) return;
+      const normalizedSize = selectedSize?.trim() || undefined;
+      const normalizedColor = selectedColor?.trim() || undefined;
+      const normalizedColorImage = selectedColorImage?.trim() || undefined;
+
+      setCart((prev) => {
+        const existing = prev.find(
+          (item) =>
+            item.product.id === product.id &&
+            item.selectedSize === normalizedSize &&
+            item.selectedColor === normalizedColor
+        );
+        if (existing) {
+          const nextQty = Math.min(product.stock_qty, existing.quantity + 1);
+          return prev.map((item) =>
+            item.product.id === product.id &&
+            item.selectedSize === normalizedSize &&
+            item.selectedColor === normalizedColor
+              ? {
+                  ...item,
+                  product,
+                  quantity: nextQty,
+                  selectedColorImage: normalizedColorImage ?? item.selectedColorImage,
+                }
+              : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            product,
+            quantity: 1,
+            selectedSize: normalizedSize,
+            selectedColor: normalizedColor,
+            selectedColorImage: normalizedColorImage,
+          },
+        ];
+      });
+
+      const metaParts = [normalizedColor, normalizedSize].filter(Boolean);
+      setAddedToast(
+        metaParts.length > 0 ? `${product.name} (${metaParts.join(' • ')})` : product.name
+      );
+      window.setTimeout(() => {
+        setAddedToast((curr) => (curr?.startsWith(product.name) ? null : curr));
+      }, 2400);
+    },
+    []
+  );
 
   const handleUpdateCartQty = (
     productId: string,
     selectedSize: string | undefined,
+    selectedColor: string | undefined,
     delta: number
   ) => {
     setCart((prev) =>
       prev
         .map((item) => {
-          if (item.product.id !== productId || item.selectedSize !== selectedSize) return item;
+          if (
+            item.product.id !== productId ||
+            item.selectedSize !== selectedSize ||
+            item.selectedColor !== selectedColor
+          ) {
+            return item;
+          }
           const next = item.quantity + delta;
           if (next <= 0) return null;
           return { ...item, quantity: Math.min(item.product.stock_qty || 99, next) };
@@ -614,9 +659,20 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     );
   };
 
-  const handleRemoveCartItem = (productId: string, selectedSize: string | undefined) => {
+  const handleRemoveCartItem = (
+    productId: string,
+    selectedSize: string | undefined,
+    selectedColor: string | undefined
+  ) => {
     setCart((prev) =>
-      prev.filter((item) => !(item.product.id === productId && item.selectedSize === selectedSize))
+      prev.filter(
+        (item) =>
+          !(
+            item.product.id === productId &&
+            item.selectedSize === selectedSize &&
+            item.selectedColor === selectedColor
+          )
+      )
     );
   };
 
@@ -1253,7 +1309,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                       product={product}
                       lang={lang}
                       isWishlisted={wishlistSet.has(product.id)}
-                      onSelect={setSelectedProduct}
+                      onSelect={openProductModal}
                       onAddToCart={handleAddToCart}
                       onToggleWishlist={toggleWishlist}
                     />
@@ -1371,7 +1427,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                       product={product}
                       lang={lang}
                       isWishlisted={wishlistSet.has(product.id)}
-                      onSelect={setSelectedProduct}
+                      onSelect={openProductModal}
                       onAddToCart={handleAddToCart}
                       onToggleWishlist={toggleWishlist}
                     />
@@ -1916,17 +1972,19 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         preselectedSize={
           activeTab === 'shoes' && selectedShoeSize !== 'all' ? selectedShoeSize : undefined
         }
+        preselectedColor={preselectedColor}
         isWishlisted={selectedProduct ? wishlistSet.has(selectedProduct.id) : false}
         onToggleWishlist={toggleWishlist}
         onClose={() => {
           setSelectedProduct(null);
+          setPreselectedColor(undefined);
           if (window.location.search.includes('code=')) {
             const url = new URL(window.location.href);
             url.searchParams.delete('code');
             window.history.replaceState({}, '', url.pathname + url.search);
           }
         }}
-        onSelectProduct={setSelectedProduct}
+        onSelectProduct={(p) => openProductModal(p)}
         onAddToCart={handleAddToCart}
       />
 

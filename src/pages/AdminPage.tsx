@@ -1984,6 +1984,11 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                   <span dir="ltr" className="font-tabular text-[#D4AF37]">
                                     ({item.code})
                                   </span>
+                                  {item.selected_color && (
+                                    <span className="rounded border border-white/20 px-1.5 py-0.5 text-[11px] text-[#F8F7F4]/90">
+                                      ڕەنگ: {item.selected_color}
+                                    </span>
+                                  )}
                                   {item.selected_size && (
                                     <span
                                       dir="ltr"

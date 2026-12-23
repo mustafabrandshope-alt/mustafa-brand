@@ -4,10 +4,11 @@ import {
   getDiscountPercent,
   normalizeCategory,
   normalizePerfumeVolume,
+  parseColorVariants,
   parseSizesList,
   sortSizesList,
 } from '../../lib/format';
-import { uploadProductImage } from '../../lib/imageUpload';
+import { uploadProductColorImage, uploadProductImage } from '../../lib/imageUpload';
 import { getProductShareUrl, STORE_CONFIG, supabase } from '../../lib/supabase';
 import {
   CATEGORIES,
@@ -16,9 +17,21 @@ import {
   PERFUME_VOLUME_OPTIONS,
   PerfumeGender,
   Product,
+  ProductColorVariant,
   ProductSpecs,
   StoreCategory,
 } from '../../types/product';
+
+const COLOR_PRESETS: Array<{ label: string; hex: string }> = [
+  { label: 'ڕەش', hex: '#111111' },
+  { label: 'سپی', hex: '#FFFFFF' },
+  { label: 'شینی تاریک', hex: '#1E3A5F' },
+  { label: 'بێجی', hex: '#D8C3A5' },
+  { label: 'زەیتوونی', hex: '#556B2F' },
+  { label: 'ماروون', hex: '#6D1A2A' },
+  { label: 'خۆڵەمێشی', hex: '#71717A' },
+  { label: 'قاوەیی', hex: '#6B4423' },
+];
 
 const SHOE_SIZE_PRESETS_KEY = 'mustafa_brand_shoe_size_presets_v1';
 const CLOTHES_SIZE_PRESETS_KEY = 'mustafa_brand_clothes_size_presets_v1';
@@ -97,6 +110,8 @@ export function ProductFormModal({
 
   const [uploadingSlot, setUploadingSlot] = useState<1 | 2 | null>(null);
   const [draggingSlot, setDraggingSlot] = useState<1 | 2 | null>(null);
+  const [colors, setColors] = useState<ProductColorVariant[]>([]);
+  const [uploadingColorIdx, setUploadingColorIdx] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -258,6 +273,7 @@ export function ProductFormModal({
 
       setSkinType(s.skin_type || '');
       setUsageGuide(s.usage_guide || '');
+      setColors(parseColorVariants(s).map((c) => ({ ...c })));
     } else {
       setName('');
       setCode('');
@@ -287,6 +303,8 @@ export function ProductFormModal({
       setWaterResistance('');
       setSkinType('');
       setUsageGuide('');
+      setColors([]);
+      setUploadingColorIdx(null);
     }
   }, [isOpen, editingProduct]);
 
@@ -362,6 +380,42 @@ export function ProductFormModal({
     if (file) processFile(file, slot);
   };
 
+  const handleAddColorRow = () => {
+    setColors((prev) => [...prev, { name: '', hex: '#111111', image_url: '' }]);
+  };
+
+  const handleUpdateColorField = (
+    idx: number,
+    field: keyof ProductColorVariant,
+    value: string
+  ) => {
+    setColors((prev) => prev.map((row, i) => (i === idx ? { ...row, [field]: value } : row)));
+  };
+
+  const handleRemoveColorRow = (idx: number) => {
+    setColors((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleColorImageUpload = async (idx: number, file: File) => {
+    if (!file.type.startsWith('image/')) {
+      setError('تکایە تەنها فایلی وێنە هەڵبژێرە.');
+      return;
+    }
+    setError(null);
+    setUploadingColorIdx(idx);
+    try {
+      const targetId = editingProduct?.id || draftUploadIdRef.current || 'draft-product';
+      const uploadedUrl = await uploadProductColorImage(file, targetId);
+      setColors((prev) =>
+        prev.map((row, i) => (i === idx ? { ...row, image_url: uploadedUrl } : row))
+      );
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'هەڵە لە بارکردنی وێنەی ڕەنگ');
+    } finally {
+      setUploadingColorIdx(null);
+    }
+  };
+
   const buildSpecsPayload = (): ProductSpecs | null => {
     const obj: ProductSpecs = {};
 
@@ -390,6 +444,17 @@ export function ProductFormModal({
     } else if (category === 'cosmetic') {
       if (skinType.trim()) obj.skin_type = skinType.trim();
       if (usageGuide.trim()) obj.usage_guide = usageGuide.trim();
+    }
+
+    const validColors = colors
+      .map((c) => ({
+        name: c.name.trim(),
+        hex: /^#[0-9a-fA-F]{3,8}$/.test(c.hex.trim()) ? c.hex.trim() : '#111111',
+        image_url: c.image_url.trim(),
+      }))
+      .filter((c) => c.name || c.image_url);
+    if (validColors.length > 0) {
+      obj.colors = validColors;
     }
 
     return Object.keys(obj).length > 0 ? obj : null;
@@ -1070,6 +1135,168 @@ export function ProductFormModal({
                     className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
+              </div>
+            )}
+          </div>
+
+          {/* Multi-Color Variants Section (stored cleanly in specs.colors) */}
+          <div className="rounded-xl border border-white/10 bg-[#0A0A0B] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs font-semibold text-[#D4AF37]">
+                  🎨 ڕەنگە بەردەستەکان و وێنەکانیان
+                </h3>
+                <p className="mt-0.5 text-[11px] text-[#F8F7F4]/50">
+                  ئارەزوومەندانە — زۆر گونجاوە بۆ جلوبەرگ و پێڵاو کاتێک زیاتر لە ڕەنگێک بەردەستە.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddColorRow}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#D4AF37]/10 px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37]/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>زیادکردنی ڕەنگ</span>
+              </button>
+            </div>
+
+            {colors.length > 0 && (
+              <div className="mt-3 space-y-3">
+                {colors.map((colorRow, idx) => {
+                  const uploadInputId = `color-upload-${editingProduct?.id || draftUploadIdRef.current || 'new'}-${idx}`;
+                  const isUploadingThis = uploadingColorIdx === idx;
+                  return (
+                    <div
+                      key={idx}
+                      className="rounded-xl border border-white/10 bg-[#131317] p-3"
+                    >
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Thumbnail preview */}
+                        <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-white/15 bg-white">
+                          {colorRow.image_url ? (
+                            <img
+                              src={colorRow.image_url}
+                              alt={colorRow.name || `Color ${idx + 1}`}
+                              className="h-full w-full object-contain p-0.5"
+                            />
+                          ) : (
+                            <div
+                              className="h-full w-full"
+                              style={{ backgroundColor: colorRow.hex || '#111111' }}
+                            />
+                          )}
+                        </div>
+
+                        {/* Color Name Input */}
+                        <div className="min-w-[140px] flex-1">
+                          <input
+                            type="text"
+                            value={colorRow.name}
+                            onChange={(e) => handleUpdateColorField(idx, 'name', e.target.value)}
+                            placeholder="ناوی ڕەنگ (بۆ نموونە: بێجی، سەوز، ڕەش و سپی)"
+                            className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/35 focus:border-[#D4AF37] focus:outline-none"
+                          />
+                        </div>
+
+                        {/* Native Color Picker */}
+                        <label
+                          title="هەڵبژاردنی ڕەنگ"
+                          className="relative flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-white/20"
+                          style={{ backgroundColor: colorRow.hex || '#111111' }}
+                        >
+                          <input
+                            type="color"
+                            value={/^#[0-9a-fA-F]{6}$/.test(colorRow.hex) ? colorRow.hex : '#111111'}
+                            onChange={(e) => handleUpdateColorField(idx, 'hex', e.target.value)}
+                            className="absolute inset-0 cursor-pointer opacity-0"
+                          />
+                        </label>
+
+                        {/* Upload Photo Button */}
+                        <label
+                          htmlFor={uploadInputId}
+                          className={`inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors ${
+                            isUploadingThis
+                              ? 'border-[#D4AF37]/40 bg-[#D4AF37]/10 text-[#D4AF37]'
+                              : 'border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]'
+                          }`}
+                        >
+                          {isUploadingThis ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Upload className="h-3.5 w-3.5" />
+                          )}
+                          <span>{colorRow.image_url ? 'گۆڕینی وێنە' : 'بارکردنی وێنە'}</span>
+                          <input
+                            id={uploadInputId}
+                            type="file"
+                            accept="image/*"
+                            disabled={isUploadingThis}
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) handleColorImageUpload(idx, file);
+                            }}
+                            className="hidden"
+                          />
+                        </label>
+
+                        {/* Remove Color Button */}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveColorRow(idx)}
+                          aria-label="سڕینەوەی ڕەنگ"
+                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/10 text-[#FCA5A5] transition-colors hover:bg-[#DC2626]/20"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      {/* Quick Preset Color Circles */}
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {COLOR_PRESETS.map((preset) => {
+                          const isSelected =
+                            (colorRow.hex || '').toLowerCase() === preset.hex.toLowerCase();
+                          return (
+                            <button
+                              key={preset.hex}
+                              type="button"
+                              title={preset.label}
+                              onClick={() => {
+                                setColors((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? {
+                                          ...row,
+                                          hex: preset.hex,
+                                          name: row.name.trim() ? row.name : preset.label,
+                                        }
+                                      : row
+                                  )
+                                );
+                              }}
+                              className={`h-5 w-5 rounded-full border transition-transform hover:scale-110 ${
+                                isSelected
+                                  ? 'scale-110 border-[#D4AF37] ring-2 ring-[#D4AF37]/40'
+                                  : 'border-white/25'
+                              }`}
+                              style={{ backgroundColor: preset.hex }}
+                            />
+                          );
+                        })}
+                        {colorRow.image_url && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateColorField(idx, 'image_url', '')}
+                            className="mr-auto text-[11px] text-[#FCA5A5] hover:underline"
+                          >
+                            سڕینەوەی وێنە
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

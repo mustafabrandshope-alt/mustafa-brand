@@ -28,6 +28,7 @@ import {
   hasActiveDiscount,
   normalizeCategory,
   normalizePerfumeVolume,
+  parseColorVariants,
   parseSizesList,
   SupportedLang,
 } from '../lib/format';
@@ -43,11 +44,17 @@ interface ProductModalProps {
   lang: SupportedLang;
   whatsappNumber?: string;
   preselectedSize?: string;
+  preselectedColor?: string;
   isWishlisted: boolean;
   onToggleWishlist: (productId: string) => void;
   onClose: () => void;
   onSelectProduct: (product: Product) => void;
-  onAddToCart: (product: Product, selectedSize?: string) => void;
+  onAddToCart: (
+    product: Product,
+    selectedSize?: string,
+    selectedColor?: string,
+    selectedColorImage?: string
+  ) => void;
 }
 
 export function ProductModal({
@@ -57,6 +64,7 @@ export function ProductModal({
   lang,
   whatsappNumber,
   preselectedSize,
+  preselectedColor,
   isWishlisted,
   onToggleWishlist,
   onClose,
@@ -68,13 +76,31 @@ export function ProductModal({
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [selectedSize, setSelectedSize] = useState<string>('');
+  const [selectedColor, setSelectedColor] = useState<string>('');
   const [sizeError, setSizeError] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
 
+  const colorVariants = useMemo(() => parseColorVariants(product?.specs), [product?.specs]);
+
+  const images = useMemo(() => {
+    if (!product) return [];
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addUnique = (url?: string | null) => {
+      const trimmed = url?.trim();
+      if (!trimmed || seen.has(trimmed)) return;
+      seen.add(trimmed);
+      list.push(trimmed);
+    };
+    addUnique(product.image_url);
+    addUnique(product.image_url_2);
+    colorVariants.forEach((cv) => addUnique(cv.image_url));
+    return list;
+  }, [product, colorVariants]);
+
   useEffect(() => {
-    setActiveImageIdx(0);
     setDragOffsetX(0);
     setIsLightboxOpen(false);
     setSizeError(false);
@@ -89,7 +115,26 @@ export function ProductModal({
     } else {
       setSelectedSize('');
     }
-  }, [product, preselectedSize]);
+
+    if (product && colorVariants.length > 0) {
+      const targetNorm = preselectedColor?.trim().toLowerCase();
+      const matched = targetNorm
+        ? colorVariants.find((c) => c.name.trim().toLowerCase() === targetNorm)
+        : colorVariants[0];
+      const chosen = matched || colorVariants[0];
+      setSelectedColor(chosen.name || '');
+
+      if (chosen.image_url && targetNorm) {
+        const imgIdx = images.indexOf(chosen.image_url.trim());
+        setActiveImageIdx(imgIdx >= 0 ? imgIdx : 0);
+      } else {
+        setActiveImageIdx(0);
+      }
+    } else {
+      setSelectedColor('');
+      setActiveImageIdx(0);
+    }
+  }, [product, preselectedSize, preselectedColor, colorVariants, images]);
 
   useEffect(() => {
     if (!product) return;
@@ -105,14 +150,6 @@ export function ProductModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [product, isLightboxOpen, onClose]);
-
-  const images = useMemo(() => {
-    if (!product) return [];
-    const list: string[] = [];
-    if (product.image_url?.trim()) list.push(product.image_url.trim());
-    if (product.image_url_2?.trim()) list.push(product.image_url_2.trim());
-    return list;
-  }, [product]);
 
   const normalizedCategory = product ? normalizeCategory(product.category) : 'clothes';
   const specs = product?.specs || null;
@@ -238,13 +275,26 @@ export function ProductModal({
     return picks.slice(0, 3);
   }, [product, allProducts]);
 
+  const activeColorVariant = useMemo(() => {
+    if (colorVariants.length === 0) return null;
+    return (
+      colorVariants.find((c) => c.name === selectedColor) ||
+      colorVariants[0]
+    );
+  }, [colorVariants, selectedColor]);
+
   const handleAddClick = () => {
     if (!product) return;
     if (availableSizes.length > 0 && !selectedSize) {
       setSizeError(true);
       return;
     }
-    onAddToCart(product, selectedSize || undefined);
+    onAddToCart(
+      product,
+      selectedSize || undefined,
+      activeColorVariant?.name || undefined,
+      activeColorVariant?.image_url || undefined
+    );
     onClose();
   };
 
@@ -762,6 +812,59 @@ export function ProductModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Interactive Color Swatch Selection */}
+                  {colorVariants.length > 0 && (
+                    <div className="mt-5">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold text-[#111111] dark:text-white">
+                          {t.selectColor}
+                        </span>
+                        {activeColorVariant?.name && (
+                          <span className="text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
+                            {activeColorVariant.name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {colorVariants.map((cv, idx) => {
+                          const isSelected = activeColorVariant === cv;
+                          return (
+                            <button
+                              key={`${cv.name}-${cv.hex}-${idx}`}
+                              type="button"
+                              onClick={() => {
+                                setSelectedColor(cv.name);
+                                if (cv.image_url) {
+                                  const imgIdx = images.indexOf(cv.image_url.trim());
+                                  if (imgIdx >= 0) setActiveImageIdx(imgIdx);
+                                }
+                              }}
+                              className={`inline-flex min-h-[38px] items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all ${
+                                isSelected
+                                  ? 'border-[#111111] bg-[#111111] text-white shadow-sm dark:border-white dark:bg-white dark:text-[#09090B]'
+                                  : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#111111] hover:border-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:border-[#A1A1AA]'
+                              }`}
+                            >
+                              {cv.image_url ? (
+                                <img
+                                  src={cv.image_url}
+                                  alt={cv.name || `Color ${idx + 1}`}
+                                  className="h-5 w-5 shrink-0 rounded-full border border-black/15 bg-white object-cover"
+                                />
+                              ) : (
+                                <span
+                                  className="h-4 w-4 shrink-0 rounded-full border border-black/20 dark:border-white/30"
+                                  style={{ backgroundColor: cv.hex || '#111111' }}
+                                />
+                              )}
+                              <span>{cv.name || `#${idx + 1}`}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Interactive Size Selection for Clothes & Shoes */}
                   {availableSizes.length > 0 && (

@@ -24,8 +24,17 @@ interface CartDrawerProps {
   deliveryFees?: Record<string, number>;
   whatsappNumber?: string;
   onClose: () => void;
-  onUpdateQty: (productId: string, selectedSize: string | undefined, delta: number) => void;
-  onRemoveItem: (productId: string, selectedSize: string | undefined) => void;
+  onUpdateQty: (
+    productId: string,
+    selectedSize: string | undefined,
+    selectedColor: string | undefined,
+    delta: number
+  ) => void;
+  onRemoveItem: (
+    productId: string,
+    selectedSize: string | undefined,
+    selectedColor: string | undefined
+  ) => void;
   onClearCart: () => void;
 }
 
@@ -87,10 +96,11 @@ export function CartDrawer({
     items.forEach((item, idx) => {
       const unitPrice = getEffectivePrice(item.product);
       const lineTotal = unitPrice * item.quantity;
+      const colorSegment = item.selectedColor ? ` | ڕەنگ: ${item.selectedColor}` : '';
       const sizeSegment = item.selectedSize ? ` | قەبارە: ${item.selectedSize}` : '';
       lines.push(
         `${idx + 1}. ${item.product.name} (${item.product.code})`,
-        `   براند: ${item.product.brand}${sizeSegment} | بڕ: ${item.quantity} | نرخ: ${formatIQD(lineTotal, 'ku')}`
+        `   براند: ${item.product.brand}${colorSegment}${sizeSegment} | بڕ: ${item.quantity} | نرخ: ${formatIQD(lineTotal, 'ku')}`
       );
     });
 
@@ -150,6 +160,7 @@ export function CartDrawer({
         code: item.product.code,
         brand: item.product.brand,
         selected_size: item.selectedSize || null,
+        selected_color: item.selectedColor || null,
         quantity: item.quantity,
         unit_price: unitPrice,
         line_total: unitPrice * item.quantity,
@@ -248,10 +259,10 @@ export function CartDrawer({
                 <div className="space-y-5">
                   {/* Cart Items */}
                   <div className="space-y-3">
-                    {items.map(({ product, quantity, selectedSize }) => {
+                    {items.map(({ product, quantity, selectedSize, selectedColor, selectedColorImage }) => {
                       const effectivePrice = getEffectivePrice(product);
                       const discounted = hasActiveDiscount(product);
-                      const key = `${product.id}::${selectedSize || ''}`;
+                      const key = `${product.id}::${selectedSize || ''}::${selectedColor || ''}`;
 
                       return (
                         <div
@@ -260,7 +271,7 @@ export function CartDrawer({
                         >
                           <div className="h-20 w-16 shrink-0 overflow-hidden rounded-xl bg-[#EFEFF1] dark:bg-[#09090B]">
                             <MonogramImage
-                              src={product.image_url}
+                              src={selectedColorImage || product.image_url}
                               alt={product.name}
                               brand={product.brand}
                               category={product.category}
@@ -284,18 +295,33 @@ export function CartDrawer({
                                 >
                                   {product.name}
                                 </h3>
-                                {selectedSize && (
+                                {(selectedColor || selectedSize) && (
                                   <p className="mt-0.5 text-[11px] text-[#52525B] dark:text-[#A1A1AA]">
-                                    {t.sizeLabel}:{' '}
-                                    <span dir="ltr" className="font-tabular font-semibold">
-                                      {selectedSize}
-                                    </span>
+                                    {selectedColor && (
+                                      <span>
+                                        {t.colorLabel}:{' '}
+                                        <span className="font-semibold text-[#111111] dark:text-white">
+                                          {selectedColor}
+                                        </span>
+                                      </span>
+                                    )}
+                                    {selectedColor && selectedSize && (
+                                      <span className="mx-1.5 opacity-50">•</span>
+                                    )}
+                                    {selectedSize && (
+                                      <span>
+                                        {t.sizeLabel}:{' '}
+                                        <span dir="ltr" className="font-tabular font-semibold text-[#111111] dark:text-white">
+                                          {selectedSize}
+                                        </span>
+                                      </span>
+                                    )}
                                   </p>
                                 )}
                               </div>
                               <button
                                 type="button"
-                                onClick={() => onRemoveItem(product.id, selectedSize)}
+                                onClick={() => onRemoveItem(product.id, selectedSize, selectedColor)}
                                 aria-label="Remove"
                                 className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#71717A] transition-colors hover:bg-red-500/10 hover:text-[#DC2626] dark:text-[#A1A1AA]"
                               >
@@ -307,7 +333,7 @@ export function CartDrawer({
                               <div className="flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] p-0.5 dark:border-[#27272A] dark:bg-[#09090B]">
                                 <button
                                   type="button"
-                                  onClick={() => onUpdateQty(product.id, selectedSize, -1)}
+                                  onClick={() => onUpdateQty(product.id, selectedSize, selectedColor, -1)}
                                   aria-label="Decrease"
                                   className="flex h-7 w-7 items-center justify-center rounded-full text-[#52525B] hover:bg-white dark:text-[#A1A1AA] dark:hover:bg-[#141417]"
                                 >
@@ -318,7 +344,7 @@ export function CartDrawer({
                                 </span>
                                 <button
                                   type="button"
-                                  onClick={() => onUpdateQty(product.id, selectedSize, 1)}
+                                  onClick={() => onUpdateQty(product.id, selectedSize, selectedColor, 1)}
                                   aria-label="Increase"
                                   className="flex h-7 w-7 items-center justify-center rounded-full text-[#52525B] hover:bg-white dark:text-[#A1A1AA] dark:hover:bg-[#141417]"
                                 >
