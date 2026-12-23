@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Mustafa Brand">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#141418" />
+      <stop offset="50%" stop-color="#09090B" />
+      <stop offset="100%" stop-color="#000000" />
+    </linearGradient>
+    <linearGradient id="metalGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#E4E4E7" />
+      <stop offset="100%" stop-color="#A1A1AA" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)" />
+  <rect x="14" y="14" width="484" height="484" rx="98" fill="none" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="4" />
+  <g fill="url(#metalGrad)">
+    <!-- Interlocking M left leg + V + angled break -->
+    <polygon points="88,164 134,164 206,250 282,164 316,164 206,294 134,212 134,348 88,348" />
+    <!-- M right inner pillar -->
+    <polygon points="244,244 290,192 290,308 244,308" />
+    <!-- Interlocking B with sweeping bottom bar -->
+    <path d="M148,318 L342,318 C362,318 376,306 376,290 C376,274 362,264 342,264 L302,264 L302,232 L340,232 C356,232 368,222 368,208 C368,196 356,188 338,188 L302,188 L302,164 L344,164 C386,164 416,184 416,214 C416,232 406,246 388,254 C412,262 424,280 424,302 C424,334 394,352 346,352 L148,352 Z" />
+  </g>
+</svg>

@@ -299,6 +299,29 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   }, [hasExplicitThemeChoice]);
 
   useEffect(() => {
+    const rawLogo = storeSettings.logo_url?.trim();
+    const primaryIcon = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
+    if (!primaryIcon) return;
+
+    if (rawLogo) {
+      const bust = storeSettings.logo_updated_at;
+      const href = bust
+        ? `${rawLogo}${rawLogo.includes('?') ? '&' : '?'}v=${bust}`
+        : rawLogo;
+      const lower = rawLogo.toLowerCase();
+      primaryIcon.type = lower.includes('.svg')
+        ? 'image/svg+xml'
+        : lower.includes('.webp')
+        ? 'image/webp'
+        : 'image/png';
+      primaryIcon.href = href;
+    } else {
+      primaryIcon.type = 'image/svg+xml';
+      primaryIcon.href = '/favicon.svg';
+    }
+  }, [storeSettings.logo_url, storeSettings.logo_updated_at]);
+
+  useEffect(() => {
     if (loading || products.length === 0) return;
     const params = new URLSearchParams(window.location.search);
     const codeParam = params.get('code');
