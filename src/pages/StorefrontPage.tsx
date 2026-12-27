@@ -1223,7 +1223,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
             </div>
 
-            <div className="mx-auto grid max-w-4xl grid-cols-5 gap-x-2 gap-y-4 sm:gap-5">
+            <div className="mx-auto flex max-w-2xl flex-wrap justify-center gap-x-2 gap-y-3.5 sm:gap-x-5 sm:gap-y-5">
               {resolvedCategories.map((cat) => {
                 const isSelected = activeTab === cat.key;
                 const catLabel = getCategoryLabel(cat.key, lang, resolvedCategories);
@@ -1238,7 +1238,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                       setActiveTab(cat.key);
                       scrollToSection('catalog');
                     }}
-                    className="group flex flex-col items-center text-center focus:outline-none"
+                    className="group flex w-[18%] min-w-[56px] flex-col items-center text-center focus:outline-none sm:w-24"
                   >
                     <div
                       className={`mx-auto flex h-14 w-14 items-center justify-center overflow-hidden rounded-full border bg-white shadow-sm transition-all duration-200 sm:h-20 sm:w-20 dark:bg-[#F4F4F5] ${
