@@ -161,6 +161,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [selectedShoeSize, setSelectedShoeSize] = useState<string>('all');
   const [selectedPerfumeGender, setSelectedPerfumeGender] = useState<string>('all');
   const [selectedPerfumeVolume, setSelectedPerfumeVolume] = useState<string>('all');
+  const [selectedCosmeticType, setSelectedCosmeticType] = useState<string>('all');
+  const [selectedCosmeticGender, setSelectedCosmeticGender] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
@@ -364,7 +366,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       if (selectedPerfumeGender !== 'all') setSelectedPerfumeGender('all');
       if (selectedPerfumeVolume !== 'all') setSelectedPerfumeVolume('all');
     }
-  }, [activeTab, selectedShoeSize, selectedPerfumeGender, selectedPerfumeVolume]);
+    if (activeTab !== 'cosmetic') {
+      if (selectedCosmeticType !== 'all') setSelectedCosmeticType('all');
+      if (selectedCosmeticGender !== 'all') setSelectedCosmeticGender('all');
+    }
+  }, [
+    activeTab,
+    selectedShoeSize,
+    selectedPerfumeGender,
+    selectedPerfumeVolume,
+    selectedCosmeticType,
+    selectedCosmeticGender,
+  ]);
 
   const itemsPerPage = storeSettings.products_per_page || 8;
 
@@ -376,6 +389,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedCosmeticType,
+    selectedCosmeticGender,
     searchQuery,
     sortBy,
     inStockOnly,
@@ -463,6 +478,29 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     };
   }, [products]);
 
+  const cosmeticFiltersMeta = useMemo(() => {
+    const typeSet = new Set<string>();
+    let hasMen = false;
+    let hasWomen = false;
+    let hasUnisex = false;
+    products.forEach((p) => {
+      if (normalizeCategory(p.category) !== 'cosmetic') return;
+      const cType = (p.specs?.cosmetic_type || '').trim();
+      if (cType) typeSet.add(cType);
+      const g = normalizePerfumeGender(p.specs?.gender);
+      if (g === 'men') hasMen = true;
+      if (g === 'women') hasWomen = true;
+      if (g === 'unisex') hasUnisex = true;
+    });
+    return {
+      types: Array.from(typeSet),
+      hasMen,
+      hasWomen,
+      hasUnisex,
+      hasAnyGender: hasMen || hasWomen || hasUnisex,
+    };
+  }, [products]);
+
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -507,6 +545,17 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }
       }
 
+      if (activeTab === 'cosmetic') {
+        if (selectedCosmeticType !== 'all') {
+          const cType = (p.specs?.cosmetic_type || '').trim();
+          if (cType !== selectedCosmeticType) return false;
+        }
+        if (selectedCosmeticGender !== 'all') {
+          const g = normalizePerfumeGender(p.specs?.gender);
+          if (g !== selectedCosmeticGender) return false;
+        }
+      }
+
       if (q && !matchesProductSearch(p, q)) {
         return false;
       }
@@ -535,6 +584,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedCosmeticType,
+    selectedCosmeticGender,
     searchQuery,
     sortBy,
     inStockOnly,
@@ -572,6 +623,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     if (activeTab === 'shoes' && selectedShoeSize !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeGender !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeVolume !== 'all') count += 1;
+    if (activeTab === 'cosmetic' && selectedCosmeticType !== 'all') count += 1;
+    if (activeTab === 'cosmetic' && selectedCosmeticGender !== 'all') count += 1;
     return count;
   }, [
     selectedBrand,
@@ -581,6 +634,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedCosmeticType,
+    selectedCosmeticGender,
   ]);
 
   const wishlistedProducts = useMemo(() => {
@@ -705,6 +760,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setSelectedShoeSize('all');
     setSelectedPerfumeGender('all');
     setSelectedPerfumeVolume('all');
+    setSelectedCosmeticType('all');
+    setSelectedCosmeticGender('all');
     setSearchQuery('');
     setSortBy('newest');
     setInStockOnly(false);
@@ -1854,6 +1911,84 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     </div>
                   </div>
                 )}
+
+                {/* Cosmetic Sub-Type & Gender Filters (when Cosmetic is selected) */}
+                {activeTab === 'cosmetic' &&
+                  (cosmeticFiltersMeta.types.length > 0 || cosmeticFiltersMeta.hasAnyGender) && (
+                    <div className="space-y-4 border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                      {cosmeticFiltersMeta.types.length > 0 && (
+                        <div>
+                          <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.cosmeticType}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCosmeticType('all')}
+                              className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                                selectedCosmeticType === 'all'
+                                  ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                  : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                              }`}
+                            >
+                              {t.cosmeticAllTypes}
+                            </button>
+                            {cosmeticFiltersMeta.types.map((cType) => (
+                              <button
+                                key={`drawer-cosmetic-type-${cType}`}
+                                type="button"
+                                onClick={() => setSelectedCosmeticType(cType)}
+                                className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                                  selectedCosmeticType === cType
+                                    ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                    : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                                }`}
+                              >
+                                {cType}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {cosmeticFiltersMeta.hasAnyGender && (
+                        <div>
+                          <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                            {t.genderLabel}
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            {(
+                              [
+                                { key: 'all', label: t.genderAll },
+                                ...(cosmeticFiltersMeta.hasMen
+                                  ? [{ key: 'men', label: t.genderMen }]
+                                  : []),
+                                ...(cosmeticFiltersMeta.hasWomen
+                                  ? [{ key: 'women', label: t.genderWomen }]
+                                  : []),
+                                ...(cosmeticFiltersMeta.hasUnisex
+                                  ? [{ key: 'unisex', label: t.genderUnisex }]
+                                  : []),
+                              ] as const
+                            ).map((g) => (
+                              <button
+                                key={`drawer-cosmetic-gender-${g.key}`}
+                                type="button"
+                                onClick={() => setSelectedCosmeticGender(g.key)}
+                                className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                                  selectedCosmeticGender === g.key
+                                    ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                                    : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                                }`}
+                              >
+                                {g.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
               </div>
 
               <div className="flex items-center gap-2.5 border-t border-[#E4E4E7] p-4 dark:border-[#27272A]">

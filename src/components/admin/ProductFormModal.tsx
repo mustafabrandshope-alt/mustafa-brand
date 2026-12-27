@@ -12,6 +12,7 @@ import { uploadProductColorImage, uploadProductImage } from '../../lib/imageUplo
 import { getProductShareUrl, STORE_CONFIG, supabase } from '../../lib/supabase';
 import {
   CATEGORIES,
+  COSMETIC_TYPE_OPTIONS,
   CategoryKey,
   LUXURY_BRANDS,
   PERFUME_VOLUME_OPTIONS,
@@ -19,6 +20,7 @@ import {
   Product,
   ProductColorVariant,
   ProductSpecs,
+  SKIN_TYPE_OPTIONS,
   StoreCategory,
 } from '../../types/product';
 
@@ -59,6 +61,7 @@ function loadSizePresets(storageKey: string, fallback: string[], cat: CategoryKe
 interface ProductFormModalProps {
   isOpen: boolean;
   editingProduct: Product | null;
+  duplicateFrom?: Product | null;
   availableBrands: string[];
   categories?: StoreCategory[];
   onClose: () => void;
@@ -68,6 +71,7 @@ interface ProductFormModalProps {
 export function ProductFormModal({
   isOpen,
   editingProduct,
+  duplicateFrom,
   availableBrands,
   categories,
   onClose,
@@ -105,8 +109,11 @@ export function ProductFormModal({
   const [strapType, setStrapType] = useState('');
   const [waterResistance, setWaterResistance] = useState('');
 
+  const [cosmeticType, setCosmeticType] = useState('');
   const [skinType, setSkinType] = useState('');
+  const [ingredients, setIngredients] = useState('');
   const [usageGuide, setUsageGuide] = useState('');
+  const [expiryDate, setExpiryDate] = useState('');
 
   const [uploadingSlot, setUploadingSlot] = useState<1 | 2 | null>(null);
   const [draggingSlot, setDraggingSlot] = useState<1 | 2 | null>(null);
@@ -227,32 +234,35 @@ export function ProductFormModal({
         ? `draft-${crypto.randomUUID()}`
         : `draft-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
 
-    if (editingProduct) {
-      setName(editingProduct.name || '');
-      setCode(editingProduct.code || '');
-      setBarcode(editingProduct.barcode || '');
-      const normCat = normalizeCategory(editingProduct.category);
-      setCategory(normCat);
-      setBrand(editingProduct.brand || '');
-      setStockQty(String(editingProduct.stock_qty ?? 0));
-      setPrice(String(editingProduct.price ?? ''));
+    const sourceProduct = editingProduct || duplicateFrom || null;
+    const isDuplicateMode = !editingProduct && Boolean(duplicateFrom);
 
-      const dp = editingProduct.discount_price;
-      if (dp && dp > 0 && dp < editingProduct.price) {
+    if (sourceProduct) {
+      setName(sourceProduct.name || '');
+      setCode(isDuplicateMode ? '' : sourceProduct.code || '');
+      setBarcode(isDuplicateMode ? '' : sourceProduct.barcode || '');
+      const normCat = normalizeCategory(sourceProduct.category);
+      setCategory(normCat);
+      setBrand(sourceProduct.brand || '');
+      setStockQty(String(sourceProduct.stock_qty ?? 1));
+      setPrice(String(sourceProduct.price ?? ''));
+
+      const dp = sourceProduct.discount_price;
+      if (dp && dp > 0 && dp < sourceProduct.price) {
         setDiscountPrice(String(dp));
-        setDiscountPercent(String(getDiscountPercent(editingProduct.price, dp)));
+        setDiscountPercent(String(getDiscountPercent(sourceProduct.price, dp)));
       } else {
         setDiscountPrice('');
         setDiscountPercent('');
       }
 
-      setQualityNote(editingProduct.quality_note || '');
-      setDescription(editingProduct.description || '');
-      setImageUrl(editingProduct.image_url || '');
-      setImageUrl2(editingProduct.image_url_2 || '');
-      setIsActive(editingProduct.is_active ?? true);
+      setQualityNote(sourceProduct.quality_note || '');
+      setDescription(sourceProduct.description || '');
+      setImageUrl(isDuplicateMode ? '' : sourceProduct.image_url || '');
+      setImageUrl2(isDuplicateMode ? '' : sourceProduct.image_url_2 || '');
+      setIsActive(sourceProduct.is_active ?? true);
 
-      const s = editingProduct.specs || {};
+      const s = sourceProduct.specs || {};
       const g = (s.gender || '').trim().toLowerCase();
       setPerfumeGender(
         g === 'men' || g === 'women' || g === 'unisex' ? (g as PerfumeGender) : ''
@@ -271,9 +281,14 @@ export function ProductFormModal({
       setStrapType(s.strap_type || '');
       setWaterResistance(s.water_resistance || '');
 
+      setCosmeticType(s.cosmetic_type || '');
       setSkinType(s.skin_type || '');
+      setIngredients(s.ingredients || '');
       setUsageGuide(s.usage_guide || '');
-      setColors(parseColorVariants(s).map((c) => ({ ...c })));
+      setExpiryDate(isDuplicateMode ? '' : s.expiry_date || '');
+      setColors(
+        isDuplicateMode ? [] : parseColorVariants(s).map((c) => ({ ...c }))
+      );
     } else {
       setName('');
       setCode('');
@@ -301,12 +316,15 @@ export function ProductFormModal({
       setCaseSize('');
       setStrapType('');
       setWaterResistance('');
+      setCosmeticType('');
       setSkinType('');
+      setIngredients('');
       setUsageGuide('');
+      setExpiryDate('');
       setColors([]);
       setUploadingColorIdx(null);
     }
-  }, [isOpen, editingProduct]);
+  }, [isOpen, editingProduct, duplicateFrom]);
 
   if (!isOpen) return null;
 
@@ -442,8 +460,13 @@ export function ProductFormModal({
       if (strapType.trim()) obj.strap_type = strapType.trim();
       if (waterResistance.trim()) obj.water_resistance = waterResistance.trim();
     } else if (category === 'cosmetic') {
+      if (cosmeticType.trim()) obj.cosmetic_type = cosmeticType.trim();
+      if (perfumeGender) obj.gender = perfumeGender;
+      if (volumeMl.trim()) obj.volume_ml = volumeMl.trim();
       if (skinType.trim()) obj.skin_type = skinType.trim();
+      if (ingredients.trim()) obj.ingredients = ingredients.trim();
       if (usageGuide.trim()) obj.usage_guide = usageGuide.trim();
+      if (expiryDate.trim()) obj.expiry_date = expiryDate.trim();
     }
 
     const validColors = colors
@@ -649,7 +672,11 @@ export function ProductFormModal({
       <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-2xl border border-[#D4AF37]/25 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <h2 className="text-lg font-bold text-[#F8F7F4]">
-            {editingProduct ? 'دەستکاریکردنی کاڵا' : 'زیادکردنی کاڵای نوێ'}
+            {editingProduct
+              ? 'دەستکاریکردنی کاڵا'
+              : duplicateFrom
+              ? 'کاڵای نوێ (کۆپیکراو)'
+              : 'زیادکردنی کاڵای نوێ'}
           </h2>
           <button
             type="button"
@@ -1110,30 +1137,153 @@ export function ProductFormModal({
             )}
 
             {category === 'cosmetic' && (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="space-y-4">
+                {/* Sub-Type Pills + Custom Input */}
                 <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                    جۆری پێست (Skin Type)
+                  <label className="mb-2 block text-[11px] font-medium text-[#F8F7F4]/75">
+                    جۆری بەرهەم (Sub-Type)
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {COSMETIC_TYPE_OPTIONS.map((opt) => {
+                      const active = cosmeticType.trim() === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setCosmeticType(active ? '' : opt)}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <input
                     type="text"
-                    value={skinType}
-                    onChange={(e) => setSkinType(e.target.value)}
-                    placeholder="هەموو جۆرە پێستێک / چەور / وشک"
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    value={cosmeticType}
+                    onChange={(e) => setCosmeticType(e.target.value)}
+                    placeholder="+ جۆری تر بنووسە..."
+                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
+
+                {/* Gender, Volume & Admin-only Expiry */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      گونجاو بۆ (Gender)
+                    </label>
+                    <div className="flex gap-1.5">
+                      {(
+                        [
+                          { key: 'men', label: 'پیاوان' },
+                          { key: 'women', label: 'ئافرەتان' },
+                          { key: 'unisex', label: 'هەردوولا' },
+                        ] as const
+                      ).map((g) => {
+                        const active = perfumeGender === g.key;
+                        return (
+                          <button
+                            key={g.key}
+                            type="button"
+                            onClick={() => setPerfumeGender(active ? '' : g.key)}
+                            className={`flex-1 rounded-lg border px-2 py-2 text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                                : 'border-white/15 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/60'
+                            }`}
+                          >
+                            {g.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      قەبارە / کێش (Volume)
+                    </label>
+                    <input
+                      type="text"
+                      dir="ltr"
+                      value={volumeMl}
+                      onChange={(e) => setVolumeMl(e.target.value)}
+                      placeholder="50ml / 75ml / 100g"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-amber-300/90">
+                      بەرواری بەسەرچوون (تەنها ئەدمین)
+                    </label>
+                    <input
+                      type="month"
+                      dir="ltr"
+                      value={/^\d{4}-\d{2}/.test(expiryDate) ? expiryDate.slice(0, 7) : ''}
+                      onChange={(e) => setExpiryDate(e.target.value)}
+                      className="w-full rounded-lg border border-amber-500/30 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                {/* Skin Type Pills */}
                 <div>
-                  <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                    ڕێنمایی بەکارهێنان (Usage Guide)
+                  <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                    جۆری پێست (Skin Type)
                   </label>
-                  <input
-                    type="text"
-                    value={usageGuide}
-                    onChange={(e) => setUsageGuide(e.target.value)}
-                    placeholder="ڕۆژانە بەیانیان و ئێواران..."
-                    className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                  />
+                  <div className="flex flex-wrap gap-1.5">
+                    {SKIN_TYPE_OPTIONS.map((opt) => {
+                      const active = skinType.trim() === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setSkinType(active ? '' : opt)}
+                          className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/70 hover:border-white/35'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Ingredients & Usage Guide */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      پێکهاتەکان (Ingredients)
+                    </label>
+                    <input
+                      type="text"
+                      value={ingredients}
+                      onChange={(e) => setIngredients(e.target.value)}
+                      placeholder="Niacinamide, Vitamin C, Hyaluronic Acid..."
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                      ڕێنمایی بەکارهێنان (Usage Guide)
+                    </label>
+                    <input
+                      type="text"
+                      value={usageGuide}
+                      onChange={(e) => setUsageGuide(e.target.value)}
+                      placeholder="ڕۆژانە بەیانیان و ئێواران..."
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
             )}

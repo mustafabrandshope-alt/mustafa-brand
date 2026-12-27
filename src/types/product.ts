@@ -29,9 +29,29 @@ export interface WatchSpecs {
 }
 
 export interface CosmeticSpecs {
+  cosmetic_type?: string;
   skin_type?: string;
+  ingredients?: string;
   usage_guide?: string;
+  expiry_date?: string;
 }
+
+export const COSMETIC_TYPE_OPTIONS = [
+  'پێست و کرێم',
+  'قژ و ڕیش',
+  'ددان و ناودەم',
+  'دژە خۆر',
+  'شۆردن و لەش',
+  'بۆنخۆشکەر',
+] as const;
+
+export const SKIN_TYPE_OPTIONS = [
+  'هەموو جۆرەکان',
+  'چەور',
+  'وشک',
+  'هەستیار',
+  'تێکەڵ',
+] as const;
 
 export type ProductSpecs = PerfumeSpecs & ApparelSpecs & WatchSpecs & CosmeticSpecs;
 

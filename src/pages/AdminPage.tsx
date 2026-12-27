@@ -26,6 +26,11 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
+  Printer,
+  Truck,
+  CheckCircle2,
+  RotateCcw,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   CATEGORY_SHOWCASE_IMAGES,
@@ -33,6 +38,7 @@ import {
   formatNumber,
   getCategoryLabel,
   getDiscountPercent,
+  getExpiryStatus,
   hasActiveDiscount,
   normalizeCategory,
   parseSizesList,
@@ -81,7 +87,8 @@ type AdminQuickFilter =
   | 'discounts'
   | 'missing_images'
   | 'low_stock'
-  | 'missing_sizes';
+  | 'missing_sizes'
+  | 'hidden';
 
 const SETUP_SQL_SNIPPET = `-- Run in Supabase SQL Editor if schema columns or permissions are missing
 ALTER TABLE public.products ADD COLUMN IF NOT EXISTS image_url_2 text;
@@ -169,6 +176,9 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [deletingOrder, setDeletingOrder] = useState<OrderRecord | null>(null);
   const [deletingOrderBusy, setDeletingOrderBusy] = useState(false);
+  const [printingOrder, setPrintingOrder] = useState<OrderRecord | null>(null);
+  const [pendingDispatchOrder, setPendingDispatchOrder] = useState<OrderRecord | null>(null);
+  const [dispatchBusy, setDispatchBusy] = useState(false);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -179,6 +189,8 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
   // Modals & Row Actions
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [duplicateProduct, setDuplicateProduct] = useState<Product | null>(null);
+  const [togglingActiveId, setTogglingActiveId] = useState<string | null>(null);
   const [discountProduct, setDiscountProduct] = useState<Product | null>(null);
   const [isCsvOpen, setIsCsvOpen] = useState(false);
   const [deletingProduct, setDeletingProduct] = useState<Product | null>(null);
@@ -338,7 +350,26 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
   const openEditModal = (product: Product) => {
     setSelectedProductIds([]);
+    setDuplicateProduct(null);
     setEditingProduct({
+      ...product,
+      specs: product.specs
+        ? {
+            ...product.specs,
+            ...(Array.isArray(product.specs.sizes) ? { sizes: [...product.specs.sizes] } : {}),
+            ...(Array.isArray(product.specs.colors)
+              ? { colors: product.specs.colors.map((c) => ({ ...c })) }
+              : {}),
+          }
+        : null,
+    });
+    setIsFormOpen(true);
+  };
+
+  const openDuplicateModal = (product: Product) => {
+    setSelectedProductIds([]);
+    setEditingProduct(null);
+    setDuplicateProduct({
       ...product,
       specs: product.specs
         ? {
@@ -348,6 +379,29 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
         : null,
     });
     setIsFormOpen(true);
+  };
+
+  const handleToggleProductVisibility = async (product: Product) => {
+    setSelectedProductIds([]);
+    const nextActive = !product.is_active;
+    setTogglingActiveId(product.id);
+    try {
+      const { error } = await supabase
+        .from(STORE_CONFIG.PRODUCTS_TABLE)
+        .update({ is_active: nextActive })
+        .eq('id', product.id)
+        .select('id')
+        .single();
+      if (error) throw error;
+      setProducts((prev) =>
+        prev.map((p) => (p.id === product.id ? { ...p, is_active: nextActive } : p))
+      );
+      showToast(nextActive ? 'کاڵاکە پیشاندراوە لە فرۆشگا' : 'کاڵاکە شاردرایەوە لە فرۆشگا');
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە گۆڕینی پیشاندان');
+    } finally {
+      setTogglingActiveId(null);
+    }
   };
 
   const handleSaveStoreSettings = async (overrideSettings?: StoreSettingsData) => {
@@ -790,23 +844,74 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
-  const handleOrderStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+  const applyOrderStatusUpdate = async (
+    orderId: string,
+    nextStatus: OrderStatus,
+    deductStock: boolean,
+    orderSnapshot?: OrderRecord
+  ) => {
     setUpdatingOrderId(orderId);
+    setDispatchBusy(true);
     try {
       const { error } = await supabase
         .from(STORE_CONFIG.ORDERS_TABLE)
         .update({ status: nextStatus })
         .eq('id', orderId);
       if (error) throw error;
+
       setOrders((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: nextStatus } : o))
       );
-      showToast('دۆخی ئۆردەر نوێکرایەوە');
+
+      if (deductStock && orderSnapshot && Array.isArray(orderSnapshot.items)) {
+        const updates: Array<{ id: string; nextQty: number }> = [];
+        for (const item of orderSnapshot.items) {
+          const matched = products.find((p) => p.id === item.product_id);
+          if (!matched) continue;
+          const orderedQty = Math.max(0, Number(item.quantity) || 0);
+          if (orderedQty <= 0) continue;
+          const currentQty = Math.max(0, Number(matched.stock_qty) || 0);
+          const nextQty = Math.max(0, currentQty - orderedQty);
+          const { error: stockErr } = await supabase
+            .from(STORE_CONFIG.PRODUCTS_TABLE)
+            .update({ stock_qty: nextQty })
+            .eq('id', matched.id);
+          if (!stockErr) {
+            updates.push({ id: matched.id, nextQty });
+          }
+        }
+        if (updates.length > 0) {
+          const map = new Map(updates.map((u) => [u.id, u.nextQty]));
+          setProducts((prev) =>
+            prev.map((p) => (map.has(p.id) ? { ...p, stock_qty: map.get(p.id)! } : p))
+          );
+          showToast('دۆخی ئۆردەر نوێکرایەوە و کۆگا کەمکرایەوە');
+        } else {
+          showToast('دۆخی ئۆردەر نوێکرایەوە');
+        }
+      } else {
+        showToast('دۆخی ئۆردەر نوێکرایەوە');
+      }
     } catch (err: unknown) {
       setOrdersError(err instanceof Error ? err.message : 'هەڵە لە نوێکردنەوەی دۆخ');
     } finally {
       setUpdatingOrderId(null);
+      setDispatchBusy(false);
+      setPendingDispatchOrder(null);
     }
+  };
+
+  const handleOrderStatusChange = async (orderId: string, nextStatus: OrderStatus) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    if (
+      targetOrder &&
+      nextStatus === 'نێردرا بۆ گەیاندن' &&
+      targetOrder.status !== 'نێردرا بۆ گەیاندن'
+    ) {
+      setPendingDispatchOrder(targetOrder);
+      return;
+    }
+    await applyOrderStatusUpdate(orderId, nextStatus, false);
   };
 
   const confirmDeleteOrder = async () => {
@@ -948,8 +1053,11 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
         if (cat !== 'shoes' && cat !== 'clothes') return false;
         if (parseSizesList(p.specs).length > 0) return false;
       }
+      if (quickFilter === 'hidden' && p.is_active !== false) {
+        return false;
+      }
       if (q) {
-        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''}`.toLowerCase();
+        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''} ${p.specs?.cosmetic_type || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -984,10 +1092,27 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     });
   }, [orders, orderSearch, orderStatusFilter]);
 
-  const newOrdersCount = useMemo(
-    () => orders.filter((o) => o.status === 'نوێ').length,
-    [orders]
-  );
+  const orderKpis = useMemo(() => {
+    const sumTotal = (list: OrderRecord[]) =>
+      list.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+
+    const fresh = orders.filter((o) => o.status === 'نوێ');
+    const dispatched = orders.filter((o) => o.status === 'نێردرا بۆ گەیاندن');
+    const delivered = orders.filter((o) => o.status === 'گەیشت');
+    const returned = orders.filter((o) => o.status === 'گەڕایەوە');
+
+    return {
+      freshCount: fresh.length,
+      dispatchedCount: dispatched.length,
+      dispatchedTotal: sumTotal(dispatched),
+      deliveredCount: delivered.length,
+      deliveredTotal: sumTotal(delivered),
+      returnedCount: returned.length,
+      returnedTotal: sumTotal(returned),
+    };
+  }, [orders]);
+
+  const newOrdersCount = orderKpis.freshCount;
 
   if (authLoading) {
     return (
@@ -1265,6 +1390,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                   onClick={() => {
                     setSelectedProductIds([]);
                     setEditingProduct(null);
+                    setDuplicateProduct(null);
                     setIsFormOpen(true);
                   }}
                   className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D4AF37] px-5 py-2 text-sm font-semibold text-[#0A0A0B] hover:bg-[#E8CC6D]"
@@ -1351,6 +1477,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                     { key: 'missing_images', label: 'بێ وێنەکان' },
                     { key: 'missing_sizes', label: 'بێ قیاسەکان' },
                     { key: 'low_stock', label: 'کەمی کۆگا (≤ ٢)' },
+                    { key: 'hidden', label: 'شاردراوەکان' },
                   ] as const
                 ).map((tab) => (
                   <button
@@ -1508,7 +1635,188 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                 </div>
               ) : (
                 <>
-                  <div className="overflow-x-auto">
+                  {/* Mobile Stacked Product Cards (md:hidden) */}
+                  <div className="divide-y divide-white/10 md:hidden">
+                    {paginatedProducts.map((product) => {
+                      const discounted = hasActiveDiscount(product);
+                      const pct = getDiscountPercent(product.price, product.discount_price);
+                      const expiry = getExpiryStatus(product.specs?.expiry_date);
+                      const isHidden = product.is_active === false;
+
+                      return (
+                        <div
+                          key={`m-${product.id}`}
+                          className={`p-3.5 transition-opacity ${
+                            isHidden ? 'bg-white/[0.015] opacity-65' : ''
+                          }`}
+                        >
+                          <div className="flex items-start gap-3">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(product)}
+                              className="relative h-16 w-16 shrink-0 overflow-hidden rounded-xl border border-white/15 bg-white"
+                              title="دەستکاری و بارکردنی وێنە"
+                            >
+                              <MonogramImage
+                                key={`${product.id}-m-${product.image_url ?? ''}`}
+                                imgKey={`${product.id}-m-${product.image_url ?? ''}`}
+                                src={product.image_url}
+                                alt={product.name}
+                                fit="contain"
+                                loading="eager"
+                                className="h-full w-full"
+                                imgClassName="p-1"
+                              />
+                              {product.image_url_2 && (
+                                <span
+                                  dir="ltr"
+                                  className="absolute bottom-0.5 right-0.5 rounded bg-black/75 px-1 text-[9px] font-bold text-white"
+                                >
+                                  +1
+                                </span>
+                              )}
+                            </button>
+
+                            <div className="min-w-0 flex-1">
+                              <p
+                                dir="ltr"
+                                className="truncate font-latin text-sm font-semibold text-[#F8F7F4] text-left"
+                              >
+                                {product.name}
+                              </p>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[#F8F7F4]/60">
+                                <span dir="ltr" className="font-tabular text-[#D4AF37]">
+                                  {product.code}
+                                </span>
+                                <span>·</span>
+                                <span>{getCategoryLabel(product.category, 'ku', activeCategories)}</span>
+                                {isHidden && (
+                                  <span className="rounded bg-[#DC2626]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FCA5A5]">
+                                    شاردراوە
+                                  </span>
+                                )}
+                                {expiry && (expiry.status === 'expired' || expiry.status === 'soon') && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      expiry.status === 'expired'
+                                        ? 'bg-[#DC2626]/20 text-[#FCA5A5]'
+                                        : 'bg-amber-500/20 text-amber-300'
+                                    }`}
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    {expiry.label}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  {discounted ? (
+                                    <div className="flex items-baseline gap-1.5">
+                                      <span dir="ltr" className="font-tabular text-xs font-bold text-[#D4AF37]">
+                                        {formatIQD(product.discount_price as number)} (-{pct}%)
+                                      </span>
+                                      <span dir="ltr" className="font-tabular text-[10px] text-[#F8F7F4]/45 line-through">
+                                        {formatIQD(product.price)}
+                                      </span>
+                                    </div>
+                                  ) : (
+                                    <span dir="ltr" className="font-tabular text-xs font-semibold text-[#F8F7F4]">
+                                      {formatIQD(product.price)}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-[#0A0A0B] px-1.5 py-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === product.id || Number(product.stock_qty) <= 0}
+                                    onClick={() => handleInlineStockAdjust(product, -1)}
+                                    className="flex h-7 w-7 items-center justify-center rounded text-[#F8F7F4]/75 hover:bg-white/10 disabled:opacity-30"
+                                  >
+                                    <Minus className="h-3.5 w-3.5" />
+                                  </button>
+                                  <span
+                                    className={`min-w-[22px] text-center font-tabular text-xs font-bold ${
+                                      Number(product.stock_qty) <= 0
+                                        ? 'text-[#FCA5A5]'
+                                        : Number(product.stock_qty) <= 2
+                                        ? 'text-amber-400'
+                                        : 'text-emerald-400'
+                                    }`}
+                                  >
+                                    {Number(product.stock_qty) || 0}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === product.id}
+                                    onClick={() => handleInlineStockAdjust(product, 1)}
+                                    className="flex h-7 w-7 items-center justify-center rounded text-[#F8F7F4]/75 hover:bg-white/10 disabled:opacity-30"
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-3 grid grid-cols-5 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={togglingActiveId === product.id}
+                              onClick={() => handleToggleProductVisibility(product)}
+                              title={isHidden ? 'پیشاندان' : 'شاردنەوە'}
+                              className={`flex min-h-[38px] items-center justify-center rounded-lg border text-xs ${
+                                isHidden
+                                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                                  : 'border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/80'
+                              }`}
+                            >
+                              {isHidden ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openDuplicateModal(product)}
+                              title="کۆپیکردنی کاڵا"
+                              className="flex min-h-[38px] items-center justify-center rounded-lg border border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/80"
+                            >
+                              <Copy className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedProductIds([]);
+                                setDiscountProduct(product);
+                              }}
+                              title="داشکاندن"
+                              className="flex min-h-[38px] items-center justify-center rounded-lg border border-white/15 bg-[#0A0A0B] text-[#D4AF37]"
+                            >
+                              <Tag className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(product)}
+                              title="دەستکاری"
+                              className="flex min-h-[38px] items-center justify-center rounded-lg border border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/85"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeletingProduct(product)}
+                              title="سڕینەوە"
+                              className="flex min-h-[38px] items-center justify-center rounded-lg border border-[#DC2626]/35 bg-[#0A0A0B] text-[#FCA5A5]"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Table (hidden on mobile) */}
+                  <div className="hidden overflow-x-auto md:block">
                   <table className="w-full text-right text-sm">
                     <thead className="border-b border-white/10 bg-[#0A0A0B] text-xs text-[#F8F7F4]/65">
                       <tr>
@@ -1536,12 +1844,12 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             className="h-4 w-4 accent-[#D4AF37]"
                           />
                         </th>
-                        <th className="px-4 py-3.5">وێنەکان (1 &amp; 2)</th>
-                        <th className="px-4 py-3.5">کاڵا و کۆد</th>
+                        <th className="px-4 py-3.5">وێنەکان (1 & 2)</th>
+                        <th className="px-4 py-3.5">ناو و کۆد</th>
                         <th className="px-4 py-3.5">بەش</th>
                         <th className="px-4 py-3.5">براند</th>
                         <th className="px-4 py-3.5">کۆگا</th>
-                        <th className="px-4 py-3.5">نرخ (IQD)</th>
+                        <th className="px-4 py-3.5">نرخ</th>
                         <th className="px-4 py-3.5">کردارە خێراکان</th>
                       </tr>
                     </thead>
@@ -1550,13 +1858,15 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                         const discounted = hasActiveDiscount(product);
                         const pct = getDiscountPercent(product.price, product.discount_price);
                         const isSelected = selectedProductIds.includes(product.id);
+                        const isHidden = product.is_active === false;
+                        const expiry = getExpiryStatus(product.specs?.expiry_date);
 
                         return (
                           <tr
                             key={product.id}
                             className={`transition-colors hover:bg-white/[0.025] ${
                               isSelected ? 'bg-[#D4AF37]/[0.05]' : ''
-                            }`}
+                            } ${isHidden ? 'opacity-60' : ''}`}
                           >
                             <td className="px-3 py-3 text-center">
                               <input
@@ -1625,12 +1935,26 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                               <p dir="ltr" className="font-latin font-semibold text-[#F8F7F4] truncate text-left">
                                 {product.name}
                               </p>
-                              <div className="mt-0.5 flex items-center gap-2 text-xs text-[#F8F7F4]/55">
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-[#F8F7F4]/55">
                                 <span dir="ltr" className="font-tabular text-[#D4AF37]">
                                   {product.code}
                                 </span>
-                                {!product.is_active && (
-                                  <span className="text-[#FCA5A5]">· شاردراوە</span>
+                                {isHidden && (
+                                  <span className="rounded bg-[#DC2626]/20 px-1.5 py-0.5 text-[10px] font-semibold text-[#FCA5A5]">
+                                    شاردراوە
+                                  </span>
+                                )}
+                                {expiry && (expiry.status === 'expired' || expiry.status === 'soon') && (
+                                  <span
+                                    className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      expiry.status === 'expired'
+                                        ? 'bg-[#DC2626]/20 text-[#FCA5A5]'
+                                        : 'bg-amber-500/20 text-amber-300'
+                                    }`}
+                                  >
+                                    <AlertTriangle className="h-2.5 w-2.5" />
+                                    {expiry.label}
+                                  </span>
                                 )}
                               </div>
                             </td>
@@ -1702,38 +2026,63 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                             </td>
 
                             <td className="px-4 py-3 whitespace-nowrap">
-                              <div className="flex items-center gap-1.5">
+                              <div className="flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={togglingActiveId === product.id}
+                                  onClick={() => handleToggleProductVisibility(product)}
+                                  className={`flex h-8 w-8 items-center justify-center rounded-md border transition-colors ${
+                                    isHidden
+                                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                                      : 'border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/80 hover:border-[#D4AF37] hover:text-[#D4AF37]'
+                                  }`}
+                                  title={isHidden ? 'پیشاندان لە فرۆشگا' : 'شاردنەوە لە فرۆشگا'}
+                                  aria-label={isHidden ? 'پیشاندان' : 'شاردنەوە'}
+                                >
+                                  {isHidden ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => openDuplicateModal(product)}
+                                  className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/80 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  title="کۆپیکردنی کاڵا (Duplicate)"
+                                  aria-label="کۆپیکردن"
+                                >
+                                  <Copy className="h-3.5 w-3.5" />
+                                </button>
+
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelectedProductIds([]);
                                     setDiscountProduct(product);
                                   }}
-                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-[#0A0A0B] text-[#D4AF37] transition-colors hover:border-[#D4AF37] hover:bg-[#D4AF37]/10"
                                   title="ڕێکخستنی داشکاندن"
+                                  aria-label="داشکاندن"
                                 >
                                   <Tag className="h-3.5 w-3.5" />
-                                  <span>🏷️ داشکاندن</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => openEditModal(product)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-white/15 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#F8F7F4]/85 hover:border-[#D4AF37] hover:text-[#D4AF37]"
+                                  className="flex h-8 w-8 items-center justify-center rounded-md border border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37]"
                                   title="دەستکاری"
+                                  aria-label="دەستکاری"
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
-                                  <span>✏️ دەستکاری</span>
                                 </button>
 
                                 <button
                                   type="button"
                                   onClick={() => setDeletingProduct(product)}
-                                  className="inline-flex items-center gap-1 rounded-md border border-[#DC2626]/35 bg-[#0A0A0B] px-2.5 py-1.5 text-xs text-[#FCA5A5] hover:bg-[#DC2626]/15"
+                                  className="flex h-8 w-8 items-center justify-center rounded-md border border-[#DC2626]/35 bg-[#0A0A0B] text-[#FCA5A5] transition-colors hover:bg-[#DC2626]/15"
                                   title="سڕینەوە"
+                                  aria-label="سڕینەوە"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
-                                  <span>🗑️ سڕینەوە</span>
                                 </button>
                               </div>
                             </td>
@@ -1786,9 +2135,101 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
           </>
         ) : activeTab === 'orders' ? (
           <>
-            {/* Orders Search & Status Filter */}
-            <section className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#131317] p-4">
-              <div className="relative flex-1 min-w-[240px]">
+            {/* 4 Orders KPI Summary Cards */}
+            <section className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <button
+                type="button"
+                onClick={() => setOrderStatusFilter(orderStatusFilter === 'نوێ' ? 'all' : 'نوێ')}
+                className={`rounded-xl border bg-[#131317] p-4 text-right transition-colors ${
+                  orderStatusFilter === 'نوێ'
+                    ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/40'
+                    : 'border-white/10 hover:border-white/30'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#F8F7F4]/65">ئۆردەرە نوێیەکان</span>
+                  <ShoppingBag className="h-4 w-4 text-[#D4AF37]" />
+                </div>
+                <p dir="ltr" className="mt-2 font-tabular text-2xl font-bold text-[#D4AF37] text-right">
+                  {formatNumber(orderKpis.freshCount)}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setOrderStatusFilter(
+                    orderStatusFilter === 'نێردرا بۆ گەیاندن' ? 'all' : 'نێردرا بۆ گەیاندن'
+                  )
+                }
+                className={`rounded-xl border bg-[#131317] p-4 text-right transition-colors ${
+                  orderStatusFilter === 'نێردرا بۆ گەیاندن'
+                    ? 'border-sky-400 ring-1 ring-sky-400/40'
+                    : 'border-white/10 hover:border-white/30'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#F8F7F4]/65">لای کۆمپانیای گەیاندن</span>
+                  <Truck className="h-4 w-4 text-sky-400" />
+                </div>
+                <p dir="ltr" className="mt-2 font-tabular text-2xl font-bold text-sky-300 text-right">
+                  {formatNumber(orderKpis.dispatchedCount)}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-tabular text-xs text-[#F8F7F4]/60 text-right">
+                  {formatIQD(orderKpis.dispatchedTotal)}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setOrderStatusFilter(orderStatusFilter === 'گەیشت' ? 'all' : 'گەیشت')
+                }
+                className={`rounded-xl border bg-[#131317] p-4 text-right transition-colors ${
+                  orderStatusFilter === 'گەیشت'
+                    ? 'border-emerald-400 ring-1 ring-emerald-400/40'
+                    : 'border-white/10 hover:border-white/30'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#F8F7F4]/65">فرۆشی گەیشتوو</span>
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                </div>
+                <p dir="ltr" className="mt-2 font-tabular text-2xl font-bold text-emerald-300 text-right">
+                  {formatNumber(orderKpis.deliveredCount)}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-tabular text-xs text-[#F8F7F4]/60 text-right">
+                  {formatIQD(orderKpis.deliveredTotal)}
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setOrderStatusFilter(orderStatusFilter === 'گەڕایەوە' ? 'all' : 'گەڕایەوە')
+                }
+                className={`rounded-xl border bg-[#131317] p-4 text-right transition-colors ${
+                  orderStatusFilter === 'گەڕایەوە'
+                    ? 'border-[#FCA5A5] ring-1 ring-[#DC2626]/40'
+                    : 'border-white/10 hover:border-white/30'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs text-[#F8F7F4]/65">گەڕاوەکان</span>
+                  <RotateCcw className="h-4 w-4 text-[#FCA5A5]" />
+                </div>
+                <p dir="ltr" className="mt-2 font-tabular text-2xl font-bold text-[#FCA5A5] text-right">
+                  {formatNumber(orderKpis.returnedCount)}
+                </p>
+                <p dir="ltr" className="mt-0.5 font-tabular text-xs text-[#F8F7F4]/60 text-right">
+                  {formatIQD(orderKpis.returnedTotal)}
+                </p>
+              </button>
+            </section>
+
+            {/* Orders Search & Status Filter Pills */}
+            <section className="mt-4 space-y-3 rounded-xl border border-white/10 bg-[#131317] p-4">
+              <div className="relative w-full">
                 <Search className="pointer-events-none absolute top-1/2 right-3.5 h-4 w-4 -translate-y-1/2 text-[#F8F7F4]/45" />
                 <input
                   type="search"
@@ -1800,20 +2241,25 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
-                <select
-                  value={orderStatusFilter}
-                  onChange={(e) => setOrderStatusFilter(e.target.value)}
-                  className="rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-sm text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                >
-                  <option value="all">هەموو دۆخەکان</option>
-                  {ORDER_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
+                {(['all', ...ORDER_STATUSES] as const).map((statusKey) => {
+                  const active = orderStatusFilter === statusKey;
+                  return (
+                    <button
+                      key={`order-filter-${statusKey}`}
+                      type="button"
+                      onClick={() => setOrderStatusFilter(statusKey)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                          : 'border border-white/10 bg-[#0A0A0B] text-[#F8F7F4]/70 hover:text-[#F8F7F4]'
+                      }`}
+                    >
+                      {statusKey === 'all' ? 'هەمووی' : statusKey}
+                    </button>
+                  );
+                })}
 
-                <span className="font-tabular text-xs text-[#F8F7F4]/55">
+                <span className="mr-auto font-tabular text-xs text-[#F8F7F4]/55">
                   {filteredOrders.length} ئۆردەر
                 </span>
               </div>
@@ -1958,8 +2404,18 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
                           <button
                             type="button"
+                            onClick={() => setPrintingOrder(order)}
+                            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#D4AF37]/40 bg-[#0A0A0B] px-3 py-1.5 text-xs font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10"
+                            title="چاپکردنی وەسڵ"
+                          >
+                            <Printer className="h-3.5 w-3.5" />
+                            <span>چاپکردنی وەسڵ</span>
+                          </button>
+
+                          <button
+                            type="button"
                             onClick={() => setDeletingOrder(order)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#DC2626]/35 bg-[#0A0A0B] px-3 py-1.5 text-xs text-[#FCA5A5] hover:bg-[#DC2626]/15"
+                            className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-[#DC2626]/35 bg-[#0A0A0B] px-3 py-1.5 text-xs text-[#FCA5A5] hover:bg-[#DC2626]/15"
                             title="سڕینەوەی ئۆردەر"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
@@ -2071,20 +2527,247 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
 
       {/* Modals */}
       <ProductFormModal
-        key={editingProduct?.id ?? 'new'}
+        key={editingProduct?.id ?? (duplicateProduct ? `dup-${duplicateProduct.id}` : 'new')}
         isOpen={isFormOpen}
         editingProduct={editingProduct}
+        duplicateFrom={duplicateProduct}
         availableBrands={mergedAvailableBrands}
         categories={activeCategories}
         onClose={() => {
           setIsFormOpen(false);
           setEditingProduct(null);
+          setDuplicateProduct(null);
         }}
         onSaved={() => {
           fetchAllProducts();
           showToast('گۆڕانکارییەکان پاشەکەوت کران');
         }}
       />
+
+      {/* Dispatch Stock Deduction Confirmation Modal */}
+      {pendingDispatchOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-sky-500/40 bg-[#131317] p-6 text-[#F8F7F4] shadow-2xl">
+            <div className="flex items-center gap-2.5 text-sky-300">
+              <Truck className="h-5 w-5" />
+              <h3 className="text-base font-bold">ناردنی ئۆردەر بۆ گەیاندن</h3>
+            </div>
+            <p className="mt-3 text-sm text-[#F8F7F4]/90">
+              ئایا ژمارەی ئەم کاڵایانە لە کۆگای ماڵپەڕ کەم بکرێنەوە؟
+            </p>
+            <div className="mt-3 space-y-1 rounded-xl border border-white/10 bg-[#0A0A0B] p-3 text-xs text-[#F8F7F4]/75">
+              {Array.isArray(pendingDispatchOrder.items) &&
+                pendingDispatchOrder.items.map((item, idx) => (
+                  <div key={`${item.product_id}-${idx}`} className="flex items-center justify-between gap-2">
+                    <span dir="ltr" className="truncate font-latin">
+                      {item.name} ({item.code})
+                    </span>
+                    <span dir="ltr" className="shrink-0 font-tabular font-bold text-[#D4AF37]">
+                      -{item.quantity}
+                    </span>
+                  </div>
+                ))}
+            </div>
+
+            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                disabled={dispatchBusy}
+                onClick={() => setPendingDispatchOrder(null)}
+                className="rounded-lg border border-white/15 px-3.5 py-2 text-xs text-[#F8F7F4]/80 hover:bg-white/5"
+              >
+                هەڵوەشاندنەوە
+              </button>
+              <button
+                type="button"
+                disabled={dispatchBusy}
+                onClick={() =>
+                  applyOrderStatusUpdate(
+                    pendingDispatchOrder.id,
+                    'نێردرا بۆ گەیاندن',
+                    false,
+                    pendingDispatchOrder
+                  )
+                }
+                className="rounded-lg border border-white/20 bg-[#0A0A0B] px-3.5 py-2 text-xs font-medium text-[#F8F7F4] hover:border-white/40 disabled:opacity-50"
+              >
+                نەخێر، تەنها دۆخ بگۆڕە
+              </button>
+              <button
+                type="button"
+                disabled={dispatchBusy}
+                onClick={() =>
+                  applyOrderStatusUpdate(
+                    pendingDispatchOrder.id,
+                    'نێردرا بۆ گەیاندن',
+                    true,
+                    pendingDispatchOrder
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#D4AF37] px-4 py-2 text-xs font-bold text-[#0A0A0B] hover:bg-[#E8CC6D] disabled:opacity-50"
+              >
+                {dispatchBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>بەڵێ، کەم بکرێنەوە</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable Order Receipt Modal */}
+      {printingOrder && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+        >
+          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white text-[#111111] shadow-2xl">
+            <div className="no-print flex items-center justify-between border-b border-zinc-200 bg-zinc-50 px-5 py-3">
+              <span className="text-sm font-bold text-[#111111]">وەسڵی ئۆردەر</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#111111] px-4 py-1.5 text-xs font-semibold text-white hover:bg-zinc-800"
+                >
+                  <Printer className="h-3.5 w-3.5" />
+                  <span>چاپکردن</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPrintingOrder(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 text-zinc-600 hover:text-black"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div id="printable-receipt" dir="rtl" className="p-6 text-[#111111]">
+              <div className="flex items-start justify-between border-b-2 border-[#111111] pb-4">
+                <div>
+                  <h2 dir="ltr" className="font-luxury text-2xl font-bold tracking-tight text-right">
+                    Mustafa Brand
+                  </h2>
+                  <p className="mt-0.5 text-xs text-zinc-600">
+                    پسوولەی فەرمی داواکاری و گەیاندن
+                  </p>
+                </div>
+                <div className="text-left">
+                  <p dir="ltr" className="font-tabular text-sm font-bold">
+                    {printingOrder.order_number}
+                  </p>
+                  {printingOrder.created_at && (
+                    <p dir="ltr" className="mt-0.5 font-tabular text-[11px] text-zinc-600">
+                      {new Date(printingOrder.created_at).toLocaleString('en-GB', {
+                        year: 'numeric',
+                        month: '2-digit',
+                        day: '2-digit',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-zinc-50 p-3 text-xs">
+                <div>
+                  <span className="block text-[10px] text-zinc-500">ناوی کڕیار</span>
+                  <span className="font-bold">{printingOrder.customer_name}</span>
+                </div>
+                <div>
+                  <span className="block text-[10px] text-zinc-500">ژمارەی مۆبایل</span>
+                  <span dir="ltr" className="inline-block font-tabular font-bold">
+                    {printingOrder.customer_phone}
+                  </span>
+                </div>
+                <div className="col-span-2">
+                  <span className="block text-[10px] text-zinc-500">ناونیشان</span>
+                  <span className="font-medium">
+                    {printingOrder.city} — {printingOrder.address}
+                  </span>
+                </div>
+                {printingOrder.notes && (
+                  <div className="col-span-2 border-t border-zinc-200 pt-2">
+                    <span className="block text-[10px] text-zinc-500">تێبینی</span>
+                    <span>{printingOrder.notes}</span>
+                  </div>
+                )}
+              </div>
+
+              <table className="mt-4 w-full border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-zinc-300 text-right text-[11px] text-zinc-600">
+                    <th className="py-2 font-semibold">کاڵا / کۆد</th>
+                    <th className="py-2 font-semibold">وردەکاری</th>
+                    <th className="py-2 text-center font-semibold">بڕ</th>
+                    <th className="py-2 text-left font-semibold">کۆ</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {Array.isArray(printingOrder.items) &&
+                    printingOrder.items.map((item, idx) => (
+                      <tr key={`rcpt-${item.product_id}-${idx}`}>
+                        <td className="py-2">
+                          <div dir="ltr" className="font-latin font-semibold text-right">
+                            {item.name}
+                          </div>
+                          <div dir="ltr" className="font-tabular text-[10px] text-zinc-500 text-right">
+                            {item.code}
+                          </div>
+                        </td>
+                        <td className="py-2 text-[11px] text-zinc-700">
+                          {[
+                            item.selected_color ? `ڕەنگ: ${item.selected_color}` : '',
+                            item.selected_size ? `قەبارە: ${item.selected_size}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' • ') || '—'}
+                        </td>
+                        <td dir="ltr" className="py-2 text-center font-tabular font-semibold">
+                          {item.quantity}
+                        </td>
+                        <td dir="ltr" className="py-2 text-left font-tabular font-semibold">
+                          {formatIQD(item.line_total)}
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+
+              <div className="mt-4 space-y-1.5 border-t-2 border-[#111111] pt-3 text-xs">
+                <div className="flex items-center justify-between text-zinc-600">
+                  <span>کۆی کاڵاکان</span>
+                  <span dir="ltr" className="font-tabular font-medium">
+                    {formatIQD(printingOrder.subtotal)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-zinc-600">
+                  <span>کرێی گەیاندن ({printingOrder.city})</span>
+                  <span dir="ltr" className="font-tabular font-medium">
+                    {formatIQD(printingOrder.delivery_fee)}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-zinc-300 pt-2 text-base font-bold">
+                  <span>کۆی گشتی</span>
+                  <span dir="ltr" className="font-tabular">
+                    {formatIQD(printingOrder.total)}
+                  </span>
+                </div>
+              </div>
+
+              <p className="mt-5 text-center text-[11px] text-zinc-500">
+                سوپاس بۆ متمانەتان بە Mustafa Brand
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
 
       <QuickDiscountModal
         product={discountProduct}

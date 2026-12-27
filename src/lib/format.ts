@@ -238,10 +238,45 @@ export function matchesProductSearch(product: Product, query: string): boolean {
     sizesText,
     rawVol,
     normVol,
+    product.specs?.cosmetic_type || '',
+    product.specs?.skin_type || '',
   ]
     .join(' ')
     .toLowerCase();
 
   return terms.every((term) => haystack.includes(term));
+}
+
+export function getExpiryStatus(
+  expiryDate?: string | null
+): { status: 'expired' | 'soon' | 'ok'; daysLeft: number; label: string } | null {
+  const raw = (expiryDate || '').trim();
+  if (!raw) return null;
+
+  let target: Date | null = null;
+  if (/^\d{4}-\d{2}$/.test(raw)) {
+    const [y, m] = raw.split('-').map(Number);
+    target = new Date(y, m, 0, 23, 59, 59); // end of month
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const [y, m, d] = raw.split('-').map(Number);
+    target = new Date(y, m - 1, d, 23, 59, 59);
+  } else {
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime())) target = parsed;
+  }
+
+  if (!target) return null;
+
+  const now = new Date();
+  const diffMs = target.getTime() - now.getTime();
+  const daysLeft = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+  if (daysLeft < 0) {
+    return { status: 'expired', daysLeft, label: `بەسەرچووە (${raw})` };
+  }
+  if (daysLeft <= 60) {
+    return { status: 'soon', daysLeft, label: `نزیکە لە بەسەرچوون (${raw})` };
+  }
+  return { status: 'ok', daysLeft, label: raw };
 }
 

@@ -177,7 +177,13 @@ export function ProductModal({
   );
 
   const hasCosmeticSpecs = Boolean(
-    normalizedCategory === 'cosmetic' && (specs?.skin_type || specs?.usage_guide)
+    normalizedCategory === 'cosmetic' &&
+      (specs?.cosmetic_type ||
+        perfumeGenderLabel ||
+        perfumeVolumeLabel ||
+        specs?.skin_type ||
+        specs?.ingredients ||
+        specs?.usage_guide)
   );
 
   const recommendedProducts = useMemo(() => {
@@ -734,24 +740,79 @@ export function ProductModal({
                   )}
 
                   {hasCosmeticSpecs && (
-                    <div className="mt-5 space-y-2 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
-                      {specs?.skin_type && (
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#111111] dark:text-white" />
-                          <span className="text-[#71717A] dark:text-[#A1A1AA]">
-                            {t.skinType}:
-                          </span>
-                          <span className="font-medium text-[#111111] dark:text-white">
-                            {specs.skin_type}
-                          </span>
+                    <div className="mt-5 space-y-3 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#111111] dark:text-white">
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                        <span>{t.cosmeticDetails}</span>
+                      </div>
+
+                      {(specs?.cosmetic_type ||
+                        perfumeGenderLabel ||
+                        perfumeVolumeLabel ||
+                        specs?.skin_type) && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {specs?.cosmetic_type && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                              <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.cosmeticType}:
+                              </span>
+                              <span>{specs.cosmetic_type}</span>
+                            </span>
+                          )}
+                          {perfumeGenderLabel && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                              <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.genderLabel}:
+                              </span>
+                              <span>{perfumeGenderLabel}</span>
+                            </span>
+                          )}
+                          {perfumeVolumeLabel && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                              <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.volumeLabel}:
+                              </span>
+                              <span dir="ltr" className="font-tabular">
+                                {perfumeVolumeLabel}
+                              </span>
+                            </span>
+                          )}
+                          {specs?.skin_type && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                              <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                                {t.skinType}:
+                              </span>
+                              <span>{specs.skin_type}</span>
+                            </span>
+                          )}
                         </div>
                       )}
+
+                      {specs?.ingredients && (
+                        <div className="flex items-start gap-2 border-t border-[#E4E4E7] pt-2.5 dark:border-[#27272A]">
+                          <Droplets className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111] dark:text-white" />
+                          <div className="leading-relaxed">
+                            <span className="font-semibold text-[#111111] dark:text-white">
+                              {t.ingredientsLabel}:{' '}
+                            </span>
+                            <span className="text-[#52525B] dark:text-[#A1A1AA]">
+                              {specs.ingredients}
+                            </span>
+                          </div>
+                        </div>
+                      )}
+
                       {specs?.usage_guide && (
-                        <div className="flex items-start gap-2">
+                        <div className="flex items-start gap-2 border-t border-[#E4E4E7] pt-2.5 dark:border-[#27272A]">
                           <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#111111] dark:text-white" />
-                          <span className="leading-relaxed text-[#52525B] dark:text-[#A1A1AA]">
-                            {specs.usage_guide}
-                          </span>
+                          <div className="leading-relaxed">
+                            <span className="font-semibold text-[#111111] dark:text-white">
+                              {t.usageGuide}:{' '}
+                            </span>
+                            <span className="text-[#52525B] dark:text-[#A1A1AA]">
+                              {specs.usage_guide}
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>

@@ -105,6 +105,10 @@ export interface StorefrontCopy {
   waterResistance: string;
   skinType: string;
   usageGuide: string;
+  cosmeticType: string;
+  cosmeticAllTypes: string;
+  ingredientsLabel: string;
+  cosmeticDetails: string;
   completeLook: string;
   cartTitle: string;
   cartEmptyTitle: string;
@@ -243,6 +247,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     waterResistance: 'بەرگەگرتنی ئاو',
     skinType: 'جۆری پێست',
     usageGuide: 'ڕێنمایی بەکارهێنان',
+    cosmeticType: 'جۆری بەرهەم',
+    cosmeticAllTypes: 'هەمووی',
+    ingredientsLabel: 'پێکهاتەکان',
+    cosmeticDetails: 'وردەکاری بەرهەم',
     completeLook: 'بەرهەمی هاوشێوە و گونجاو',
     cartTitle: 'سەبەتەی کڕین',
     cartEmptyTitle: 'سەبەتەکەت بەتاڵە',
@@ -391,6 +399,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     waterResistance: 'مقاومة الماء',
     skinType: 'نوع البشرة',
     usageGuide: 'طريقة الاستخدام',
+    cosmeticType: 'نوع المنتج',
+    cosmeticAllTypes: 'الكل',
+    ingredientsLabel: 'المكونات',
+    cosmeticDetails: 'تفاصيل المنتج',
     completeLook: 'منتجات مشابهة ومناسبة',
     cartTitle: 'سلة التسوق',
     cartEmptyTitle: 'سلتك فارغة',
@@ -539,6 +551,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     waterResistance: 'Water Resistance',
     skinType: 'Skin Type',
     usageGuide: 'How to Use',
+    cosmeticType: 'Product Type',
+    cosmeticAllTypes: 'All',
+    ingredientsLabel: 'Ingredients',
+    cosmeticDetails: 'Product Details',
     completeLook: 'Recommended For You',
     cartTitle: 'Shopping Bag',
     cartEmptyTitle: 'Your bag is empty',
