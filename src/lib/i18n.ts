@@ -77,7 +77,12 @@ export interface StorefrontCopy {
   quickAdd: string;
   mobileAddLabel: string;
   mobileSizeLabel: string;
+  mobileSelectLabel: string;
+  mobileChooseLabel: string;
   selectSizeShort: string;
+  selectColorShort: string;
+  selectSizeAndColorShort: string;
+  subTypeLabel: string;
   addToWishlist: string;
   removeFromWishlist: string;
   wishlistEmptyTitle: string;
@@ -219,7 +224,12 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     quickAdd: 'زیادکردن بۆ سەبەتە',
     mobileAddLabel: 'سەبەتە +',
     mobileSizeLabel: 'قەبارە +',
+    mobileSelectLabel: 'هەڵبژاردن +',
+    mobileChooseLabel: 'قەبارە و ڕەنگ',
     selectSizeShort: 'هەڵبژاردنی قەبارە',
+    selectColorShort: 'هەڵبژاردنی ڕەنگ و جۆر',
+    selectSizeAndColorShort: 'هەڵبژاردنی ڕەنگ و قەبارە',
+    subTypeLabel: 'جۆر',
     addToWishlist: 'زیادکردن بۆ دڵخوازەکان',
     removeFromWishlist: 'لابردن لە دڵخوازەکان',
     wishlistEmptyTitle: 'لیستی دڵخوازەکان بەتاڵە',
@@ -371,7 +381,12 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     quickAdd: 'أضف إلى السلة',
     mobileAddLabel: 'أضف +',
     mobileSizeLabel: 'المقاس +',
+    mobileSelectLabel: 'اختيار +',
+    mobileChooseLabel: 'المقاس واللون',
     selectSizeShort: 'اختر المقاس',
+    selectColorShort: 'اختر اللون والنوع',
+    selectSizeAndColorShort: 'اختر اللون والمقاس',
+    subTypeLabel: 'النوع',
     addToWishlist: 'إضافة للمفضلة',
     removeFromWishlist: 'إزالة من المفضلة',
     wishlistEmptyTitle: 'قائمة المفضلة فارغة',
@@ -523,7 +538,12 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     quickAdd: 'Add to Bag',
     mobileAddLabel: 'Add +',
     mobileSizeLabel: 'Size +',
+    mobileSelectLabel: 'Choose +',
+    mobileChooseLabel: 'Color & Size',
     selectSizeShort: 'Select Size',
+    selectColorShort: 'Select Color',
+    selectSizeAndColorShort: 'Select Color & Size',
+    subTypeLabel: 'Type',
     addToWishlist: 'Save to Wishlist',
     removeFromWishlist: 'Remove from Wishlist',
     wishlistEmptyTitle: 'Your wishlist is empty',

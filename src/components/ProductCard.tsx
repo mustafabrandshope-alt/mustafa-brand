@@ -72,8 +72,27 @@ export const ProductCard = memo(function ProductCard({
     touchStartXRef.current = null;
   }, [product.id]);
 
-  const desktopCtaLabel = sizes.length > 0 ? t.selectSizeShort : t.quickAdd;
-  const mobileCtaLabel = sizes.length > 0 ? t.mobileSizeLabel : t.mobileAddLabel;
+  const hasColors = colorVariants.length > 0;
+  const userPickedColor = selectedColorIdx !== null && selectedColorVariant !== null;
+  const needsSelectionModal = sizes.length > 0 || (hasColors && !userPickedColor);
+
+  const desktopCtaLabel =
+    sizes.length > 0 && hasColors && !userPickedColor
+      ? t.selectSizeAndColorShort
+      : sizes.length > 0
+      ? t.selectSizeShort
+      : hasColors && !userPickedColor
+      ? t.selectColorShort
+      : t.quickAdd;
+
+  const mobileCtaLabel =
+    sizes.length > 0 && hasColors && !userPickedColor
+      ? t.mobileChooseLabel
+      : sizes.length > 0
+      ? t.mobileSizeLabel
+      : hasColors && !userPickedColor
+      ? t.mobileSelectLabel
+      : t.mobileAddLabel;
 
   return (
     <article
@@ -286,7 +305,7 @@ export const ProductCard = memo(function ProductCard({
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                if (sizes.length > 0) {
+                if (needsSelectionModal) {
                   onSelect(product, selectedColorVariant?.name || undefined);
                 } else {
                   onAddToCart(
@@ -297,7 +316,7 @@ export const ProductCard = memo(function ProductCard({
                   );
                 }
               }}
-              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#27272A] active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7]"
+              className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-full bg-[#111111] px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-[#27272A] active:scale-[0.98] dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7] sm:px-3 sm:text-xs"
             >
               <ShoppingBag className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden whitespace-nowrap sm:inline">{desktopCtaLabel}</span>

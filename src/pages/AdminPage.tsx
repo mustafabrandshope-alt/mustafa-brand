@@ -1057,7 +1057,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
         return false;
       }
       if (q) {
-        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''} ${p.specs?.cosmetic_type || ''}`.toLowerCase();
+        const hay = `${p.name} ${p.code} ${p.brand} ${p.barcode || ''} ${p.specs?.sub_type || ''} ${p.specs?.cosmetic_type || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;

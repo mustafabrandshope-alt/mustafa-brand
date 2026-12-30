@@ -75,6 +75,25 @@ export function normalizeCategory(raw: string): string {
   return slugifyCategoryKey(val) || val;
 }
 
+export function isAccessoriesCategory(raw?: string | null): boolean {
+  const val = (raw || '').trim().toLowerCase();
+  return (
+    val === 'accessories' ||
+    val === 'accessory' ||
+    val === 'ئێکسسوارات' ||
+    val === 'اكسسوارات' ||
+    val === 'إكسسوارات'
+  );
+}
+
+export function getProductSubType(product: Pick<Product, 'category' | 'specs'>): string {
+  const cat = normalizeCategory(product.category);
+  if (cat === 'cosmetic') {
+    return (product.specs?.cosmetic_type || product.specs?.sub_type || '').trim();
+  }
+  return (product.specs?.sub_type || '').trim();
+}
+
 export function getStockBadge(
   qty: number,
   lang: SupportedLang = 'ku'
@@ -238,6 +257,7 @@ export function matchesProductSearch(product: Product, query: string): boolean {
     sizesText,
     rawVol,
     normVol,
+    product.specs?.sub_type || '',
     product.specs?.cosmetic_type || '',
     product.specs?.skin_type || '',
   ]

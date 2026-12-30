@@ -17,10 +17,27 @@ export interface ProductColorVariant {
 }
 
 export interface ApparelSpecs {
+  sub_type?: string;
   sizes?: string[] | string;
   material_fit?: string;
   colors?: ProductColorVariant[];
 }
+
+export const CLOTHES_SUB_TYPE_OPTIONS = [
+  'بلوز و تیشێرت',
+  'قەمیس',
+  'قەمسەڵە و چاکەت',
+  'پانتۆڵ',
+  'گۆڕەوی',
+  'کڵاو',
+] as const;
+
+export const ACCESSORIES_SUB_TYPE_OPTIONS = [
+  'کڵاو',
+  'قەڵەم و دیاری',
+  'چاویلکە',
+  'پشتوێن و جزدان',
+] as const;
 
 export interface WatchSpecs {
   case_size?: string;

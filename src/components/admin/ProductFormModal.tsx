@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo, useRef, FormEvent, DragEvent, KeyboardEve
 import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check, Link2 } from 'lucide-react';
 import {
   getDiscountPercent,
+  isAccessoriesCategory,
   normalizeCategory,
   normalizePerfumeVolume,
   parseColorVariants,
@@ -11,7 +12,9 @@ import {
 import { uploadProductColorImage, uploadProductImage } from '../../lib/imageUpload';
 import { getProductShareUrl, STORE_CONFIG, supabase } from '../../lib/supabase';
 import {
+  ACCESSORIES_SUB_TYPE_OPTIONS,
   CATEGORIES,
+  CLOTHES_SUB_TYPE_OPTIONS,
   COSMETIC_TYPE_OPTIONS,
   CategoryKey,
   LUXURY_BRANDS,
@@ -102,6 +105,7 @@ export function ProductFormModal({
   const [baseNotes, setBaseNotes] = useState('');
   const [season, setSeason] = useState('');
 
+  const [subType, setSubType] = useState('');
   const [sizesInput, setSizesInput] = useState('');
   const [materialFit, setMaterialFit] = useState('');
 
@@ -273,6 +277,7 @@ export function ProductFormModal({
       setBaseNotes(s.base_notes || '');
       setSeason(s.season || '');
 
+      setSubType(s.sub_type || '');
       const parsedSizes = parseSizesList(s);
       setSizesInput(parsedSizes.join(', '));
       setMaterialFit(s.material_fit || '');
@@ -311,6 +316,7 @@ export function ProductFormModal({
       setHeartNotes('');
       setBaseNotes('');
       setSeason('');
+      setSubType('');
       setSizesInput('');
       setMaterialFit('');
       setCaseSize('');
@@ -446,6 +452,7 @@ export function ProductFormModal({
       if (baseNotes.trim()) obj.base_notes = baseNotes.trim();
       if (season.trim()) obj.season = season.trim();
     } else if (category === 'clothes' || category === 'shoes') {
+      if (category === 'clothes' && subType.trim()) obj.sub_type = subType.trim();
       const sizesArray = sortSizesList(
         sizesInput
           .split(/[,،/]+/)
@@ -455,6 +462,8 @@ export function ProductFormModal({
       );
       if (sizesArray.length > 0) obj.sizes = sizesArray;
       if (materialFit.trim()) obj.material_fit = materialFit.trim();
+    } else if (isAccessoriesCategory(category)) {
+      if (subType.trim()) obj.sub_type = subType.trim();
     } else if (category === 'watch') {
       if (caseSize.trim()) obj.case_size = caseSize.trim();
       if (strapType.trim()) obj.strap_type = strapType.trim();
@@ -467,6 +476,8 @@ export function ProductFormModal({
       if (ingredients.trim()) obj.ingredients = ingredients.trim();
       if (usageGuide.trim()) obj.usage_guide = usageGuide.trim();
       if (expiryDate.trim()) obj.expiry_date = expiryDate.trim();
+    } else if (subType.trim()) {
+      obj.sub_type = subType.trim();
     }
 
     const validColors = colors
@@ -982,6 +993,40 @@ export function ProductFormModal({
 
             {(category === 'clothes' || category === 'shoes') && (
               <div className="space-y-4">
+                {category === 'clothes' && (
+                  <div>
+                    <label className="mb-2 block text-[11px] font-medium text-[#F8F7F4]/75">
+                      جۆری جلوبەرگ (Sub-Type)
+                    </label>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CLOTHES_SUB_TYPE_OPTIONS.map((opt) => {
+                        const active = subType.trim() === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setSubType(active ? '' : opt)}
+                            className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                              active
+                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                                : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="text"
+                      value={subType}
+                      onChange={(e) => setSubType(e.target.value)}
+                      placeholder="+ جۆری تر بنووسە..."
+                      className="mt-2 w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                )}
+
                 <div>
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                     <label className="block text-[11px] font-medium text-[#F8F7F4]/75">
@@ -1284,6 +1329,42 @@ export function ProductFormModal({
                       className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
+                </div>
+              </div>
+            )}
+
+            {isAccessoriesCategory(category) && (
+              <div className="space-y-3">
+                <div>
+                  <label className="mb-2 block text-[11px] font-medium text-[#F8F7F4]/75">
+                    جۆری ئێکسسوارات
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACCESSORIES_SUB_TYPE_OPTIONS.map((opt) => {
+                      const active = subType.trim() === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setSubType(active ? '' : opt)}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={subType}
+                    onChange={(e) => setSubType(e.target.value)}
+                    placeholder="+ جۆری تر بنووسە..."
+                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                  />
                 </div>
               </div>
             )}

@@ -19,7 +19,9 @@ import {
   getCategoryLabel,
   getDiscountPercent,
   getEffectivePrice,
+  getProductSubType,
   hasActiveDiscount,
+  isAccessoriesCategory,
   matchesProductSearch,
   normalizeCategory,
   normalizePerfumeVolume,
@@ -161,6 +163,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [selectedShoeSize, setSelectedShoeSize] = useState<string>('all');
   const [selectedPerfumeGender, setSelectedPerfumeGender] = useState<string>('all');
   const [selectedPerfumeVolume, setSelectedPerfumeVolume] = useState<string>('all');
+  const [selectedSubType, setSelectedSubType] = useState<string>('all');
   const [selectedCosmeticType, setSelectedCosmeticType] = useState<string>('all');
   const [selectedCosmeticGender, setSelectedCosmeticGender] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
@@ -358,6 +361,9 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     return () => window.clearInterval(timer);
   }, [isHeroPaused, activeHeroIndices, heroSlideIdx, heroInteractionTick]);
 
+  const isClothesOrAccessoriesTab =
+    activeTab === 'clothes' || isAccessoriesCategory(activeTab);
+
   useEffect(() => {
     if (activeTab !== 'shoes' && selectedShoeSize !== 'all') {
       setSelectedShoeSize('all');
@@ -366,15 +372,20 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       if (selectedPerfumeGender !== 'all') setSelectedPerfumeGender('all');
       if (selectedPerfumeVolume !== 'all') setSelectedPerfumeVolume('all');
     }
+    if (!isClothesOrAccessoriesTab && selectedSubType !== 'all') {
+      setSelectedSubType('all');
+    }
     if (activeTab !== 'cosmetic') {
       if (selectedCosmeticType !== 'all') setSelectedCosmeticType('all');
       if (selectedCosmeticGender !== 'all') setSelectedCosmeticGender('all');
     }
   }, [
     activeTab,
+    isClothesOrAccessoriesTab,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedSubType,
     selectedCosmeticType,
     selectedCosmeticGender,
   ]);
@@ -389,6 +400,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedSubType,
     selectedCosmeticType,
     selectedCosmeticGender,
     searchQuery,
@@ -484,8 +496,9 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     let hasWomen = false;
     let hasUnisex = false;
     products.forEach((p) => {
+      if (p.is_active === false) return;
       if (normalizeCategory(p.category) !== 'cosmetic') return;
-      const cType = (p.specs?.cosmetic_type || '').trim();
+      const cType = getProductSubType(p);
       if (cType) typeSet.add(cType);
       const g = normalizePerfumeGender(p.specs?.gender);
       if (g === 'men') hasMen = true;
@@ -500,6 +513,42 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       hasAnyGender: hasMen || hasWomen || hasUnisex,
     };
   }, [products]);
+
+  const activeCategorySubTypes = useMemo(() => {
+    if (!isClothesOrAccessoriesTab && activeTab !== 'cosmetic') return [];
+    const typeSet = new Set<string>();
+    products.forEach((p) => {
+      if (p.is_active === false) return;
+      if (normalizeCategory(p.category) !== activeTab) return;
+      const st = getProductSubType(p);
+      if (st) typeSet.add(st);
+    });
+    return Array.from(typeSet);
+  }, [products, activeTab, isClothesOrAccessoriesTab]);
+
+  useEffect(() => {
+    if (
+      isClothesOrAccessoriesTab &&
+      selectedSubType !== 'all' &&
+      !activeCategorySubTypes.includes(selectedSubType)
+    ) {
+      setSelectedSubType('all');
+    }
+    if (
+      activeTab === 'cosmetic' &&
+      selectedCosmeticType !== 'all' &&
+      !cosmeticFiltersMeta.types.includes(selectedCosmeticType)
+    ) {
+      setSelectedCosmeticType('all');
+    }
+  }, [
+    isClothesOrAccessoriesTab,
+    activeTab,
+    activeCategorySubTypes,
+    selectedSubType,
+    cosmeticFiltersMeta.types,
+    selectedCosmeticType,
+  ]);
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -545,9 +594,14 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }
       }
 
+      if (isClothesOrAccessoriesTab && selectedSubType !== 'all') {
+        const st = getProductSubType(p);
+        if (st !== selectedSubType) return false;
+      }
+
       if (activeTab === 'cosmetic') {
         if (selectedCosmeticType !== 'all') {
-          const cType = (p.specs?.cosmetic_type || '').trim();
+          const cType = getProductSubType(p);
           if (cType !== selectedCosmeticType) return false;
         }
         if (selectedCosmeticGender !== 'all') {
@@ -580,10 +634,12 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   }, [
     products,
     activeTab,
+    isClothesOrAccessoriesTab,
     selectedBrand,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedSubType,
     selectedCosmeticType,
     selectedCosmeticGender,
     searchQuery,
@@ -623,6 +679,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     if (activeTab === 'shoes' && selectedShoeSize !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeGender !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeVolume !== 'all') count += 1;
+    if (isClothesOrAccessoriesTab && selectedSubType !== 'all') count += 1;
     if (activeTab === 'cosmetic' && selectedCosmeticType !== 'all') count += 1;
     if (activeTab === 'cosmetic' && selectedCosmeticGender !== 'all') count += 1;
     return count;
@@ -631,9 +688,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     sortBy,
     inStockOnly,
     activeTab,
+    isClothesOrAccessoriesTab,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
+    selectedSubType,
     selectedCosmeticType,
     selectedCosmeticGender,
   ]);
@@ -760,6 +819,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setSelectedShoeSize('all');
     setSelectedPerfumeGender('all');
     setSelectedPerfumeVolume('all');
+    setSelectedSubType('all');
     setSelectedCosmeticType('all');
     setSelectedCosmeticGender('all');
     setSearchQuery('');
@@ -1441,6 +1501,50 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
             </button>
           </div>
 
+          {/* Compact Scrollable Sub-Type Filter Pills for Clothes, Accessories & Cosmetic */}
+          {(isClothesOrAccessoriesTab || activeTab === 'cosmetic') &&
+            activeCategorySubTypes.length > 0 && (
+              <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button
+                  type="button"
+                  onClick={() =>
+                    activeTab === 'cosmetic'
+                      ? setSelectedCosmeticType('all')
+                      : setSelectedSubType('all')
+                  }
+                  className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                    (activeTab === 'cosmetic' ? selectedCosmeticType : selectedSubType) === 'all'
+                      ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                      : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                  }`}
+                >
+                  {t.cosmeticAllTypes}
+                </button>
+                {activeCategorySubTypes.map((st) => {
+                  const isActive =
+                    (activeTab === 'cosmetic' ? selectedCosmeticType : selectedSubType) === st;
+                  return (
+                    <button
+                      key={`inline-subtype-${activeTab}-${st}`}
+                      type="button"
+                      onClick={() =>
+                        activeTab === 'cosmetic'
+                          ? setSelectedCosmeticType(isActive ? 'all' : st)
+                          : setSelectedSubType(isActive ? 'all' : st)
+                      }
+                      className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                        isActive
+                          ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                          : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                      }`}
+                    >
+                      {st}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
           {/* 4-Column Desktop / 2-Column Mobile Grid */}
           <div className="mt-5">
             {loading ? (
@@ -1908,6 +2012,42 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                           </button>
                         ))}
                       </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Sub-Type Filters for Clothes & Accessories */}
+                {isClothesOrAccessoriesTab && activeCategorySubTypes.length > 0 && (
+                  <div className="border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                    <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                      {t.cosmeticType}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSubType('all')}
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                          selectedSubType === 'all'
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {t.cosmeticAllTypes}
+                      </button>
+                      {activeCategorySubTypes.map((st) => (
+                        <button
+                          key={`drawer-subtype-${st}`}
+                          type="button"
+                          onClick={() => setSelectedSubType(st)}
+                          className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                            selectedSubType === st
+                              ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
                     </div>
                   </div>
                 )}

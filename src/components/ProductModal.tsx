@@ -24,6 +24,7 @@ import {
   getCategoryLabel,
   getDiscountPercent,
   getEffectivePrice,
+  getProductSubType,
   getStockBadge,
   hasActiveDiscount,
   normalizeCategory,
@@ -158,6 +159,7 @@ export function ProductModal({
       ? parseSizesList(specs)
       : [];
 
+  const productSubType = product ? getProductSubType(product) : '';
   const perfumeGenderLabel = specs?.gender ? formatPerfumeGender(specs.gender, lang) : '';
   const perfumeVolumeLabel = specs?.volume_ml ? normalizePerfumeVolume(specs.volume_ml) : '';
 
@@ -691,6 +693,17 @@ export function ProductModal({
                           )}
                         </div>
                       )}
+                    </div>
+                  )}
+
+                  {normalizedCategory !== 'cosmetic' && productSubType && (
+                    <div className="mt-4 flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
+                        <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                          {t.subTypeLabel}:
+                        </span>
+                        <span className="font-semibold">{productSubType}</span>
+                      </span>
                     </div>
                   )}
 
