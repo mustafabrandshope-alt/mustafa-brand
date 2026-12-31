@@ -228,6 +228,7 @@ export interface StoreFeaturesConfig {
   share_button?: boolean;
   show_discounts?: boolean;
   show_new_arrivals?: boolean;
+  buy_now_button?: boolean;
 }
 
 export interface StoreSettingsData {

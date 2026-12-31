@@ -18,6 +18,7 @@ export const DEFAULT_STORE_FEATURES: Required<StoreFeaturesConfig> = {
   share_button: true,
   show_discounts: true,
   show_new_arrivals: true,
+  buy_now_button: true,
 };
 
 export function resolveStoreFeatures(
@@ -41,6 +42,7 @@ export function resolveStoreFeatures(
       (settings?.show_new_arrivals !== undefined
         ? settings.show_new_arrivals
         : DEFAULT_STORE_FEATURES.show_new_arrivals),
+    buy_now_button: f.buy_now_button ?? DEFAULT_STORE_FEATURES.buy_now_button,
   };
 }
 

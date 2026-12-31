@@ -100,9 +100,14 @@ export const ProductCard = memo(function ProductCard({
       ? t.mobileSelectLabel
       : t.mobileAddLabel;
 
+  const selectedColorLabel =
+    selectedColorVariant && selectedColorIdx !== null
+      ? selectedColorVariant.name?.trim() || `#${selectedColorIdx + 1}`
+      : undefined;
+
   return (
     <article
-      onClick={() => onSelect(product, selectedColorVariant?.name || undefined)}
+      onClick={() => onSelect(product, selectedColorLabel)}
       className="group flex h-full cursor-pointer flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white transition-all duration-200 hover:-translate-y-0.5 hover:border-[#A1A1AA] hover:shadow-[0_12px_28px_-14px_rgba(17,17,17,0.16)] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-[#A1A1AA]/60 dark:hover:shadow-[0_14px_32px_-14px_rgba(0,0,0,0.75)]"
     >
       {/* Edge-to-Edge Studio Photo Showcase (Unified Mobile & Desktop) */}
@@ -318,13 +323,13 @@ export const ProductCard = memo(function ProductCard({
               onClick={(e) => {
                 e.stopPropagation();
                 if (needsSelectionModal) {
-                  onSelect(product, selectedColorVariant?.name || undefined);
+                  onSelect(product, selectedColorLabel);
                 } else {
                   onAddToCart(
                     product,
                     undefined,
-                    selectedColorVariant?.name || undefined,
-                    selectedColorVariant?.image_url || undefined
+                    selectedColorLabel,
+                    selectedColorVariant?.image_url?.trim() || undefined
                   );
                 }
               }}

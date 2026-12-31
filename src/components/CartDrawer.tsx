@@ -475,11 +475,21 @@ export function CartDrawer({
                       ({ product, quantity, selectedSize, selectedColor, selectedColorImage }) => {
                         const effectivePrice = getEffectivePrice(product);
                         const discounted = hasActiveDiscount(product);
-                        const matchedVariant = selectedColor
-                          ? parseColorVariants(product.specs).find(
-                              (c) => c.name.trim().toLowerCase() === selectedColor.trim().toLowerCase()
-                            )
-                          : null;
+                        const matchedVariant = (() => {
+                          if (!selectedColor) return null;
+                          const variants = parseColorVariants(product.specs);
+                          const targetNorm = selectedColor.trim().toLowerCase();
+                          const byName = variants.find(
+                            (c) => (c.name || '').trim().toLowerCase() === targetNorm
+                          );
+                          if (byName) return byName;
+                          const numMatch = targetNorm.match(/^#(\d+)$/);
+                          if (numMatch) {
+                            const idx = Number(numMatch[1]) - 1;
+                            if (idx >= 0 && idx < variants.length) return variants[idx];
+                          }
+                          return null;
+                        })();
                         const key = `${product.id}::${selectedSize || ''}::${selectedColor || ''}`;
 
                         return (

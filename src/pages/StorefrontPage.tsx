@@ -2767,6 +2767,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         showSizeFinder={features.size_finder}
         showShareButton={features.share_button}
         showWhatsappInquiry={features.whatsapp_inquiry}
+        showBuyNow={features.buy_now_button}
         onToggleWishlist={toggleWishlist}
         onToggleCompare={features.compare ? handleToggleCompare : undefined}
         onClose={() => {

@@ -63,6 +63,7 @@ interface ProductModalProps {
   showSizeFinder?: boolean;
   showShareButton?: boolean;
   showWhatsappInquiry?: boolean;
+  showBuyNow?: boolean;
   onToggleWishlist: (productId: string) => void;
   onToggleCompare?: (product: Product) => void;
   onClose: () => void;
@@ -94,6 +95,7 @@ export function ProductModal({
   showSizeFinder = true,
   showShareButton = true,
   showWhatsappInquiry = true,
+  showBuyNow = true,
   onToggleWishlist,
   onToggleCompare,
   onClose,
@@ -109,7 +111,7 @@ export function ProductModal({
   const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
   const lightboxDragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
-  const [selectedColor, setSelectedColor] = useState<string>('');
+  const [selectedColorIndex, setSelectedColorIndex] = useState<number>(0);
   const [sizeError, setSizeError] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
   const [showSizeGuide, setShowSizeGuide] = useState(false);
@@ -157,23 +159,39 @@ export function ProductModal({
 
     if (product && colorVariants.length > 0) {
       const targetNorm = preselectedColor?.trim().toLowerCase();
-      const matched = targetNorm
-        ? colorVariants.find((c) => c.name.trim().toLowerCase() === targetNorm)
-        : colorVariants[0];
-      const chosen = matched || colorVariants[0];
-      setSelectedColor(chosen.name || '');
+      let initialIdx = 0;
+      if (targetNorm) {
+        const byNameIdx = colorVariants.findIndex(
+          (c) => (c.name || '').trim().toLowerCase() === targetNorm
+        );
+        if (byNameIdx >= 0) {
+          initialIdx = byNameIdx;
+        } else {
+          const numMatch = targetNorm.match(/^#(\d+)$/);
+          if (numMatch) {
+            const parsedIdx = Number(numMatch[1]) - 1;
+            if (parsedIdx >= 0 && parsedIdx < colorVariants.length) {
+              initialIdx = parsedIdx;
+            }
+          }
+        }
+      }
+      setSelectedColorIndex(initialIdx);
 
-      if (chosen.image_url && targetNorm) {
+      const chosen = colorVariants[initialIdx];
+      if (chosen?.image_url && targetNorm) {
         const imgIdx = images.indexOf(chosen.image_url.trim());
         setActiveImageIdx(imgIdx >= 0 ? imgIdx : 0);
       } else {
         setActiveImageIdx(0);
       }
     } else {
-      setSelectedColor('');
+      setSelectedColorIndex(0);
       setActiveImageIdx(0);
     }
-  }, [product, preselectedSize, preselectedColor, colorVariants, images]);
+    // Intentionally reset ONLY when switching to a different product id so user swatch taps never snap back to #1
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.id]);
 
   useEffect(() => {
     if (!product) return;
@@ -327,13 +345,17 @@ export function ProductModal({
     return picks.slice(0, 3);
   }, [product, allProducts]);
 
-  const activeColorVariant = useMemo(() => {
-    if (colorVariants.length === 0) return null;
-    return (
-      colorVariants.find((c) => c.name === selectedColor) ||
-      colorVariants[0]
-    );
-  }, [colorVariants, selectedColor]);
+  const safeColorIndex =
+    colorVariants.length > 0 && selectedColorIndex >= 0 && selectedColorIndex < colorVariants.length
+      ? selectedColorIndex
+      : 0;
+  const activeColorVariant = colorVariants.length > 0 ? colorVariants[safeColorIndex] : null;
+  const getColorLabel = (variant: { name?: string }, idx: number) =>
+    variant.name?.trim() || `#${idx + 1}`;
+  const activeColorLabel = activeColorVariant
+    ? getColorLabel(activeColorVariant, safeColorIndex)
+    : '';
+  const activeColorImage = activeColorVariant?.image_url?.trim() || undefined;
 
   const handleAddClick = () => {
     if (!product) return;
@@ -344,8 +366,8 @@ export function ProductModal({
     onAddToCart(
       product,
       selectedSize || undefined,
-      activeColorVariant?.name || undefined,
-      activeColorVariant?.image_url || undefined
+      activeColorLabel || undefined,
+      activeColorImage
     );
     onClose();
   };
@@ -360,8 +382,8 @@ export function ProductModal({
     handler(
       product,
       selectedSize || undefined,
-      activeColorVariant?.name || undefined,
-      activeColorVariant?.image_url || undefined
+      activeColorLabel || undefined,
+      activeColorImage
     );
     onClose();
   };
@@ -1062,22 +1084,23 @@ export function ProductModal({
                         <span className="text-xs font-semibold text-[#111111] dark:text-white">
                           {t.selectColor}
                         </span>
-                        {activeColorVariant?.name && (
+                        {activeColorLabel && (
                           <span className="text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]">
-                            {activeColorVariant.name}
+                            {activeColorLabel}
                           </span>
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {colorVariants.map((cv, idx) => {
-                          const isSelected = activeColorVariant === cv;
+                          const isSelected = safeColorIndex === idx;
+                          const label = getColorLabel(cv, idx);
                           return (
                             <button
                               key={`${cv.name}-${cv.hex}-${idx}`}
                               type="button"
                               onClick={() => {
-                                setSelectedColor(cv.name);
-                                if (cv.image_url) {
+                                setSelectedColorIndex(idx);
+                                if (cv.image_url?.trim()) {
                                   const imgIdx = images.indexOf(cv.image_url.trim());
                                   if (imgIdx >= 0) setActiveImageIdx(imgIdx);
                                 }
@@ -1095,7 +1118,7 @@ export function ProductModal({
                               {cv.image_url ? (
                                 <img
                                   src={cv.image_url}
-                                  alt={cv.name || `Color ${idx + 1}`}
+                                  alt={label}
                                   className="h-11 w-11 shrink-0 rounded-lg border border-black/10 bg-white object-contain p-0.5"
                                 />
                               ) : (
@@ -1104,7 +1127,7 @@ export function ProductModal({
                                   style={{ backgroundColor: cv.hex || '#111111' }}
                                 />
                               )}
-                              <span>{cv.name || `#${idx + 1}`}</span>
+                              <span>{label}</span>
                             </button>
                           );
                         })}
@@ -1201,7 +1224,7 @@ export function ProductModal({
                     <span>{product.stock_qty <= 0 ? t.outOfStock : t.addToCart}</span>
                   </button>
 
-                  {product.stock_qty > 0 && onBuyNow && (
+                  {showBuyNow && product.stock_qty > 0 && onBuyNow && (
                     <button
                       type="button"
                       onClick={handleBuyNowClick}
