@@ -27,6 +27,7 @@ import {
   getProductSubType,
   getStockBadge,
   hasActiveDiscount,
+  isBagCategory,
   normalizeCategory,
   normalizePerfumeVolume,
   parseColorVariants,
@@ -176,6 +177,12 @@ export function ProductModal({
   const hasWatchSpecs = Boolean(
     normalizedCategory === 'watch' &&
       (specs?.case_size || specs?.strap_type || specs?.water_resistance)
+  );
+
+  const isBagProduct = Boolean(product && isBagCategory(product.category));
+  const hasBagSpecs = Boolean(
+    isBagProduct &&
+      (productSubType || perfumeGenderLabel || specs?.bag_size || specs?.material_fit)
   );
 
   const hasCosmeticSpecs = Boolean(
@@ -696,7 +703,7 @@ export function ProductModal({
                     </div>
                   )}
 
-                  {normalizedCategory !== 'cosmetic' && productSubType && (
+                  {normalizedCategory !== 'cosmetic' && !isBagProduct && productSubType && (
                     <div className="mt-4 flex flex-wrap items-center gap-2">
                       <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white">
                         <span className="text-[#71717A] dark:text-[#A1A1AA]">
@@ -707,15 +714,56 @@ export function ProductModal({
                     </div>
                   )}
 
-                  {(normalizedCategory === 'clothes' || normalizedCategory === 'shoes') &&
-                    specs?.material_fit && (
-                      <div className="mt-4 flex items-center gap-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
-                        <Layers className="h-4 w-4 shrink-0 text-[#111111] dark:text-white" />
-                        <span>
-                          {t.materialFit}: {specs.material_fit}
-                        </span>
+                  {hasBagSpecs && (
+                    <div className="mt-5 space-y-2.5 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B]">
+                      <div className="flex flex-wrap gap-1.5">
+                        {productSubType && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                            <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                              {t.subTypeLabel}:
+                            </span>
+                            <span className="font-semibold">{productSubType}</span>
+                          </span>
+                        )}
+                        {perfumeGenderLabel && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                            <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                              {t.genderLabel}:
+                            </span>
+                            <span className="font-semibold">{perfumeGenderLabel}</span>
+                          </span>
+                        )}
+                        {specs?.bag_size && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                            <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                              {t.bagSizeLabel}:
+                            </span>
+                            <span className="font-semibold">{specs.bag_size}</span>
+                          </span>
+                        )}
+                        {specs?.material_fit && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#E4E4E7] bg-white px-2.5 py-1 text-[11px] font-medium text-[#111111] dark:border-[#27272A] dark:bg-[#141416] dark:text-white">
+                            <span className="text-[#71717A] dark:text-[#A1A1AA]">
+                              {t.materialLabel}:
+                            </span>
+                            <span className="font-semibold">{specs.material_fit}</span>
+                          </span>
+                        )}
                       </div>
-                    )}
+                    </div>
+                  )}
+
+                  {!isBagProduct && specs?.material_fit && (
+                    <div className="mt-4 flex items-center gap-2 text-xs text-[#52525B] dark:text-[#A1A1AA]">
+                      <Layers className="h-4 w-4 shrink-0 text-[#111111] dark:text-white" />
+                      <span>
+                        {normalizedCategory === 'clothes' || normalizedCategory === 'shoes'
+                          ? t.materialFit
+                          : t.materialLabel}
+                        : {specs.material_fit}
+                      </span>
+                    </div>
+                  )}
 
                   {hasWatchSpecs && (
                     <div className="mt-5 grid grid-cols-1 gap-2 rounded-xl border border-[#E4E4E7] bg-[#F4F4F5] p-3.5 text-xs dark:border-[#27272A] dark:bg-[#09090B] sm:grid-cols-3">

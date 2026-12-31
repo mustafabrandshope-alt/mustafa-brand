@@ -3,6 +3,7 @@ import { X, Upload, Loader2, Percent, Trash2, Sparkles, Plus, Check, Link2 } fro
 import {
   getDiscountPercent,
   isAccessoriesCategory,
+  isBagCategory,
   normalizeCategory,
   normalizePerfumeVolume,
   parseColorVariants,
@@ -13,6 +14,8 @@ import { uploadProductColorImage, uploadProductImage } from '../../lib/imageUplo
 import { getProductShareUrl, STORE_CONFIG, supabase } from '../../lib/supabase';
 import {
   ACCESSORIES_SUB_TYPE_OPTIONS,
+  BAG_SIZE_OPTIONS,
+  BAG_SUB_TYPE_OPTIONS,
   CATEGORIES,
   CLOTHES_SUB_TYPE_OPTIONS,
   COSMETIC_TYPE_OPTIONS,
@@ -106,6 +109,7 @@ export function ProductFormModal({
   const [season, setSeason] = useState('');
 
   const [subType, setSubType] = useState('');
+  const [bagSize, setBagSize] = useState('');
   const [sizesInput, setSizesInput] = useState('');
   const [materialFit, setMaterialFit] = useState('');
 
@@ -278,6 +282,7 @@ export function ProductFormModal({
       setSeason(s.season || '');
 
       setSubType(s.sub_type || '');
+      setBagSize(s.bag_size || '');
       const parsedSizes = parseSizesList(s);
       setSizesInput(parsedSizes.join(', '));
       setMaterialFit(s.material_fit || '');
@@ -317,6 +322,7 @@ export function ProductFormModal({
       setBaseNotes('');
       setSeason('');
       setSubType('');
+      setBagSize('');
       setSizesInput('');
       setMaterialFit('');
       setCaseSize('');
@@ -464,6 +470,11 @@ export function ProductFormModal({
       if (materialFit.trim()) obj.material_fit = materialFit.trim();
     } else if (isAccessoriesCategory(category)) {
       if (subType.trim()) obj.sub_type = subType.trim();
+    } else if (isBagCategory(category)) {
+      if (subType.trim()) obj.sub_type = subType.trim();
+      if (perfumeGender) obj.gender = perfumeGender;
+      if (bagSize.trim()) obj.bag_size = bagSize.trim();
+      if (materialFit.trim()) obj.material_fit = materialFit.trim();
     } else if (category === 'watch') {
       if (caseSize.trim()) obj.case_size = caseSize.trim();
       if (strapType.trim()) obj.strap_type = strapType.trim();
@@ -476,8 +487,9 @@ export function ProductFormModal({
       if (ingredients.trim()) obj.ingredients = ingredients.trim();
       if (usageGuide.trim()) obj.usage_guide = usageGuide.trim();
       if (expiryDate.trim()) obj.expiry_date = expiryDate.trim();
-    } else if (subType.trim()) {
-      obj.sub_type = subType.trim();
+    } else {
+      if (subType.trim()) obj.sub_type = subType.trim();
+      if (materialFit.trim()) obj.material_fit = materialFit.trim();
     }
 
     const validColors = colors
@@ -1368,6 +1380,158 @@ export function ProductFormModal({
                 </div>
               </div>
             )}
+
+            {isBagCategory(category) && (
+              <div className="space-y-4">
+                {/* Bag Sub-Type Pills + Custom Input */}
+                <div>
+                  <label className="mb-2 block text-[11px] font-medium text-[#F8F7F4]/75">
+                    جۆری جانتا (Sub-Type)
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {BAG_SUB_TYPE_OPTIONS.map((opt) => {
+                      const active = subType.trim() === opt;
+                      return (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setSubType(active ? '' : opt)}
+                          className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <input
+                    type="text"
+                    value={subType}
+                    onChange={(e) => setSubType(e.target.value)}
+                    placeholder="+ جۆری تر بنووسە..."
+                    className="mt-2 w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                  />
+                </div>
+
+                {/* Gender */}
+                <div>
+                  <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                    گونجاو بۆ (Gender)
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { key: 'women', label: 'ئافرەتان' },
+                        { key: 'men', label: 'پیاوان' },
+                        { key: 'unisex', label: 'هەردوولا' },
+                      ] as const
+                    ).map((g) => {
+                      const active = perfumeGender === g.key;
+                      return (
+                        <button
+                          key={g.key}
+                          type="button"
+                          onClick={() => setPerfumeGender(active ? '' : g.key)}
+                          className={`min-h-[36px] rounded-lg border px-4 py-1.5 text-xs font-medium transition-colors ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B] font-semibold'
+                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/75 hover:border-[#D4AF37]/60'
+                          }`}
+                        >
+                          {g.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Bag Size Quick Pills + Custom Dimensions & Material */}
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      قەبارەی جانتا (Bag Size)
+                    </label>
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {BAG_SIZE_OPTIONS.map((opt) => {
+                        const active = bagSize.trim() === opt;
+                        return (
+                          <button
+                            key={opt}
+                            type="button"
+                            onClick={() => setBagSize(active ? '' : opt)}
+                            className={`rounded-full border px-3 py-1 text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37] font-semibold'
+                                : 'border-white/15 bg-[#131317] text-[#F8F7F4]/75 hover:border-white/35'
+                            }`}
+                          >
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      type="text"
+                      value={bagSize}
+                      onChange={(e) => setBagSize(e.target.value)}
+                      placeholder="بۆ نموونە: 32 × 25 cm"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      ماددە (Material)
+                    </label>
+                    <input
+                      type="text"
+                      value={materialFit}
+                      onChange={(e) => setMaterialFit(e.target.value)}
+                      placeholder="چەرم / قوماش و چەرم"
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {category !== 'perfume' &&
+              category !== 'clothes' &&
+              category !== 'shoes' &&
+              category !== 'watch' &&
+              category !== 'cosmetic' &&
+              !isAccessoriesCategory(category) &&
+              !isBagCategory(category) && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      جۆر / Sub-Type
+                    </label>
+                    <input
+                      type="text"
+                      value={subType}
+                      onChange={(e) => setSubType(e.target.value)}
+                      placeholder="جۆری کاڵا..."
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-[11px] text-[#F8F7F4]/65">
+                      قەبارە / ماددە
+                    </label>
+                    <input
+                      type="text"
+                      value={materialFit}
+                      onChange={(e) => setMaterialFit(e.target.value)}
+                      placeholder="قەبارە، ڕەنگ یان ماددە..."
+                      className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] placeholder:text-[#F8F7F4]/40 focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
           </div>
 
           {/* Multi-Color Variants Section (stored cleanly in specs.colors) */}

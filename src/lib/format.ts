@@ -86,6 +86,19 @@ export function isAccessoriesCategory(raw?: string | null): boolean {
   );
 }
 
+export function isBagCategory(raw?: string | null): boolean {
+  const val = (raw || '').trim().toLowerCase();
+  return (
+    val === 'bags' ||
+    val === 'bag' ||
+    val === 'handbag' ||
+    val === 'handbags' ||
+    val.includes('جانتا') ||
+    val.includes('حقيب') ||
+    val.includes('حقائب')
+  );
+}
+
 export function getProductSubType(product: Pick<Product, 'category' | 'specs'>): string {
   const cat = normalizeCategory(product.category);
   if (cat === 'cosmetic') {
@@ -258,6 +271,8 @@ export function matchesProductSearch(product: Product, query: string): boolean {
     rawVol,
     normVol,
     product.specs?.sub_type || '',
+    product.specs?.bag_size || '',
+    product.specs?.material_fit || '',
     product.specs?.cosmetic_type || '',
     product.specs?.skin_type || '',
   ]

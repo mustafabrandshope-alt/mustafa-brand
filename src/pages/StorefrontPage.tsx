@@ -22,6 +22,7 @@ import {
   getProductSubType,
   hasActiveDiscount,
   isAccessoriesCategory,
+  isBagCategory,
   matchesProductSearch,
   normalizeCategory,
   normalizePerfumeVolume,
@@ -164,6 +165,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [selectedPerfumeGender, setSelectedPerfumeGender] = useState<string>('all');
   const [selectedPerfumeVolume, setSelectedPerfumeVolume] = useState<string>('all');
   const [selectedSubType, setSelectedSubType] = useState<string>('all');
+  const [selectedBagGender, setSelectedBagGender] = useState<string>('all');
   const [selectedCosmeticType, setSelectedCosmeticType] = useState<string>('all');
   const [selectedCosmeticGender, setSelectedCosmeticGender] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
@@ -361,8 +363,9 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     return () => window.clearInterval(timer);
   }, [isHeroPaused, activeHeroIndices, heroSlideIdx, heroInteractionTick]);
 
+  const isBagTab = isBagCategory(activeTab);
   const isClothesOrAccessoriesTab =
-    activeTab === 'clothes' || isAccessoriesCategory(activeTab);
+    activeTab === 'clothes' || isAccessoriesCategory(activeTab) || isBagTab;
 
   useEffect(() => {
     if (activeTab !== 'shoes' && selectedShoeSize !== 'all') {
@@ -375,6 +378,9 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     if (!isClothesOrAccessoriesTab && selectedSubType !== 'all') {
       setSelectedSubType('all');
     }
+    if (!isBagTab && selectedBagGender !== 'all') {
+      setSelectedBagGender('all');
+    }
     if (activeTab !== 'cosmetic') {
       if (selectedCosmeticType !== 'all') setSelectedCosmeticType('all');
       if (selectedCosmeticGender !== 'all') setSelectedCosmeticGender('all');
@@ -382,10 +388,12 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   }, [
     activeTab,
     isClothesOrAccessoriesTab,
+    isBagTab,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
+    selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
   ]);
@@ -401,6 +409,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
+    selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
     searchQuery,
@@ -514,17 +523,41 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     };
   }, [products]);
 
+  const bagFiltersMeta = useMemo(() => {
+    let hasMen = false;
+    let hasWomen = false;
+    let hasUnisex = false;
+    products.forEach((p) => {
+      if (p.is_active === false) return;
+      if (!isBagCategory(p.category)) return;
+      const g = normalizePerfumeGender(p.specs?.gender);
+      if (g === 'men') hasMen = true;
+      if (g === 'women') hasWomen = true;
+      if (g === 'unisex') hasUnisex = true;
+    });
+    return {
+      hasMen,
+      hasWomen,
+      hasUnisex,
+      hasAnyGender: hasMen || hasWomen || hasUnisex,
+    };
+  }, [products]);
+
   const activeCategorySubTypes = useMemo(() => {
     if (!isClothesOrAccessoriesTab && activeTab !== 'cosmetic') return [];
     const typeSet = new Set<string>();
     products.forEach((p) => {
       if (p.is_active === false) return;
-      if (normalizeCategory(p.category) !== activeTab) return;
+      if (isBagTab) {
+        if (!isBagCategory(p.category)) return;
+      } else if (normalizeCategory(p.category) !== activeTab) {
+        return;
+      }
       const st = getProductSubType(p);
       if (st) typeSet.add(st);
     });
     return Array.from(typeSet);
-  }, [products, activeTab, isClothesOrAccessoriesTab]);
+  }, [products, activeTab, isClothesOrAccessoriesTab, isBagTab]);
 
   useEffect(() => {
     if (
@@ -599,6 +632,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         if (st !== selectedSubType) return false;
       }
 
+      if (isBagTab && selectedBagGender !== 'all') {
+        const g = normalizePerfumeGender(p.specs?.gender);
+        if (g !== selectedBagGender) return false;
+      }
+
       if (activeTab === 'cosmetic') {
         if (selectedCosmeticType !== 'all') {
           const cType = getProductSubType(p);
@@ -635,11 +673,13 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     products,
     activeTab,
     isClothesOrAccessoriesTab,
+    isBagTab,
     selectedBrand,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
+    selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
     searchQuery,
@@ -680,6 +720,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     if (activeTab === 'perfume' && selectedPerfumeGender !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeVolume !== 'all') count += 1;
     if (isClothesOrAccessoriesTab && selectedSubType !== 'all') count += 1;
+    if (isBagTab && selectedBagGender !== 'all') count += 1;
     if (activeTab === 'cosmetic' && selectedCosmeticType !== 'all') count += 1;
     if (activeTab === 'cosmetic' && selectedCosmeticGender !== 'all') count += 1;
     return count;
@@ -689,10 +730,12 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     inStockOnly,
     activeTab,
     isClothesOrAccessoriesTab,
+    isBagTab,
     selectedShoeSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
+    selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
   ]);
@@ -820,6 +863,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setSelectedPerfumeGender('all');
     setSelectedPerfumeVolume('all');
     setSelectedSubType('all');
+    setSelectedBagGender('all');
     setSelectedCosmeticType('all');
     setSelectedCosmeticGender('all');
     setSearchQuery('');
@@ -2046,6 +2090,44 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                           }`}
                         >
                           {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Bag Gender Filter (when Bags is selected) */}
+                {isBagTab && bagFiltersMeta.hasAnyGender && (
+                  <div className="border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                    <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                      {t.genderLabel}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { key: 'all', label: t.genderAll },
+                          ...(bagFiltersMeta.hasWomen
+                            ? [{ key: 'women', label: t.genderWomen }]
+                            : []),
+                          ...(bagFiltersMeta.hasMen
+                            ? [{ key: 'men', label: t.genderMen }]
+                            : []),
+                          ...(bagFiltersMeta.hasUnisex
+                            ? [{ key: 'unisex', label: t.genderUnisex }]
+                            : []),
+                        ] as const
+                      ).map((g) => (
+                        <button
+                          key={`drawer-bag-gender-${g.key}`}
+                          type="button"
+                          onClick={() => setSelectedBagGender(g.key)}
+                          className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                            selectedBagGender === g.key
+                              ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {g.label}
                         </button>
                       ))}
                     </div>

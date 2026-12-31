@@ -18,6 +18,7 @@ export interface ProductColorVariant {
 
 export interface ApparelSpecs {
   sub_type?: string;
+  bag_size?: string;
   sizes?: string[] | string;
   material_fit?: string;
   colors?: ProductColorVariant[];
@@ -38,6 +39,16 @@ export const ACCESSORIES_SUB_TYPE_OPTIONS = [
   'چاویلکە',
   'پشتوێن و جزدان',
 ] as const;
+
+export const BAG_SUB_TYPE_OPTIONS = [
+  'جانتای دەستی',
+  'جانتای شان',
+  'جانتای گەورە (Tote)',
+  'کڵاچ / بۆنەکان',
+  'جانتای پشت',
+] as const;
+
+export const BAG_SIZE_OPTIONS = ['بچووک', 'مامناوەند', 'گەورە'] as const;
 
 export interface WatchSpecs {
   case_size?: string;

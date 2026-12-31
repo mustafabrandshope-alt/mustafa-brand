@@ -105,6 +105,8 @@ export interface StorefrontCopy {
   volumeLabel: string;
   genderLabel: string;
   materialFit: string;
+  materialLabel: string;
+  bagSizeLabel: string;
   caseSize: string;
   strapType: string;
   waterResistance: string;
@@ -140,6 +142,17 @@ export interface StorefrontCopy {
   orderLogged: string;
   openWhatsapp: string;
   clearCart: string;
+  clearCartShort: string;
+  backBtn: string;
+  savedAmount: string;
+  continueToOrder: string;
+  sendOrderWhatsappShort: string;
+  orderConfirmedTitle: string;
+  orderConfirmedDesc: string;
+  orderNumberLabel: string;
+  reopenWhatsapp: string;
+  backToShop: string;
+  browseProducts: string;
   errEmptyCart: string;
   errName: string;
   errPhone: string;
@@ -252,6 +265,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     volumeLabel: 'قەبارە',
     genderLabel: 'ڕەگەز',
     materialFit: 'قوماش و فیت',
+    materialLabel: 'ماددە',
+    bagSizeLabel: 'قەبارەی جانتا',
     caseSize: 'قەبارەی قەپاغ',
     strapType: 'جۆری قایش',
     waterResistance: 'بەرگەگرتنی ئاو',
@@ -287,6 +302,17 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     orderLogged: 'داواکاری تۆمارکرا:',
     openWhatsapp: 'کردنەوەی واتساپ',
     clearCart: 'بەتاڵکردنی سەبەتە',
+    clearCartShort: 'بەتاڵکردنەوە',
+    backBtn: 'گەڕانەوە',
+    savedAmount: 'پاشەکەوتکراو',
+    continueToOrder: 'بەردەوامبوون بۆ داواکردن',
+    sendOrderWhatsappShort: 'ناردنی داواکاری بە واتساپ',
+    orderConfirmedTitle: 'داواکارییەکەت تۆمار کرا!',
+    orderConfirmedDesc: 'سوپاس بۆ داواکارییەکەت. ئەگەر واتساپ بە شێوەی خۆکار نەکرایەوە، لە خوارەوە دووبارە کلیک بکە.',
+    orderNumberLabel: 'ژمارەی داواکاری',
+    reopenWhatsapp: 'کردنەوەی واتساپ دووبارە',
+    backToShop: 'گەڕانەوە بۆ فرۆشگا',
+    browseProducts: 'گەڕان بەدوای کاڵاکاندا',
     errEmptyCart: 'سەبەتەکەت بەتاڵە.',
     errName: 'تکایە ناوی سیانی بنووسە.',
     errPhone: 'تکایە ژمارەی مۆبایلی دروست بنووسە.',
@@ -409,6 +435,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     volumeLabel: 'الحجم',
     genderLabel: 'الفئة',
     materialFit: 'الخامة والقصة',
+    materialLabel: 'الخامة',
+    bagSizeLabel: 'حجم الحقيبة',
     caseSize: 'حجم الإطار',
     strapType: 'نوع السوار',
     waterResistance: 'مقاومة الماء',
@@ -444,6 +472,17 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     orderLogged: 'تم تسجيل الطلب:',
     openWhatsapp: 'فتح واتساب',
     clearCart: 'إفراغ السلة',
+    clearCartShort: 'إفراغ',
+    backBtn: 'رجوع',
+    savedAmount: 'تم توفير',
+    continueToOrder: 'متابعة للطلب',
+    sendOrderWhatsappShort: 'إرسال الطلب عبر واتساب',
+    orderConfirmedTitle: 'تم تسجيل طلبك بنجاح!',
+    orderConfirmedDesc: 'شكراً لطلبك. إذا لم يُفتح واتساب تلقائياً، اضغط أدناه للمحاولة مجدداً.',
+    orderNumberLabel: 'رقم الطلب',
+    reopenWhatsapp: 'إعادة فتح واتساب',
+    backToShop: 'العودة للمتجر',
+    browseProducts: 'تصفح المنتجات',
     errEmptyCart: 'السلة فارغة.',
     errName: 'يرجى إدخال الاسم الكامل.',
     errPhone: 'يرجى إدخال رقم هاتف صحيح.',
@@ -566,6 +605,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     volumeLabel: 'Volume',
     genderLabel: 'Gender',
     materialFit: 'Material & Fit',
+    materialLabel: 'Material',
+    bagSizeLabel: 'Bag Size',
     caseSize: 'Case Size',
     strapType: 'Strap Type',
     waterResistance: 'Water Resistance',
@@ -601,6 +642,17 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     orderLogged: 'Order Saved:',
     openWhatsapp: 'Open WhatsApp',
     clearCart: 'Clear Bag',
+    clearCartShort: 'Clear',
+    backBtn: 'Back',
+    savedAmount: 'Saved',
+    continueToOrder: 'Continue to Order',
+    sendOrderWhatsappShort: 'Send Order on WhatsApp',
+    orderConfirmedTitle: 'Order Confirmed!',
+    orderConfirmedDesc: 'Thank you for your order. If WhatsApp did not open automatically, tap below to open it again.',
+    orderNumberLabel: 'Order Number',
+    reopenWhatsapp: 'Open WhatsApp Again',
+    backToShop: 'Back to Store',
+    browseProducts: 'Browse Products',
     errEmptyCart: 'Your bag is empty.',
     errName: 'Please enter your full name.',
     errPhone: 'Please enter a valid phone number.',
