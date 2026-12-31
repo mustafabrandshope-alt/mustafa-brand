@@ -162,6 +162,65 @@ export interface StorefrontCopy {
   errPhone: string;
   errCity: string;
   errAddress: string;
+  findMySize: string;
+  sizeChartCm: string;
+  sizeFinderTitle: string;
+  weightKgLabel: string;
+  heightCmLabel: string;
+  recommendedSizeLabel: string;
+  selectThisSize: string;
+  sizeFinderNote: string;
+  shareBtn: string;
+  shareWithFriend: string;
+  shareViaWhatsapp: string;
+  budgetLabel: string;
+  priceAll: string;
+  priceUnder50k: string;
+  price50k100k: string;
+  price100k150k: string;
+  priceOver150k: string;
+  helpMeChoose: string;
+  finderStep1Title: string;
+  finderStep2Title: string;
+  finderSeasonTitle: string;
+  finderStep3Title: string;
+  finderGiftAll: string;
+  finderBagsAcc: string;
+  finderSeasonWinter: string;
+  finderSeasonSummer: string;
+  finderSeasonAll: string;
+  finderBudgetAny: string;
+  finderBudget50k100k: string;
+  finderBudget100k150k: string;
+  finderResultsTitle: string;
+  finderFallbackNote: string;
+  finderRestart: string;
+  compareBtn: string;
+  inCompareBtn: string;
+  compareLimitToast: string;
+  compareTitle: string;
+  compareRemove: string;
+  compareClearAll: string;
+  comparePickSecond: string;
+  compareStockLabel: string;
+  compareBrandLabel: string;
+  compareSizesLabel: string;
+  compareImage1: string;
+  compareImage2: string;
+  compareNoImage2: string;
+  compareDescriptionLabel: string;
+  finderPriceRangeInfo: (min: string, max: string) => string;
+  finderAllPrices: string;
+  finderEmptyStrict: string;
+  finderViewAllPrices: string;
+  finderItemCount: (count: number) => string;
+  buyNow: string;
+  addedToCartSuccess: string;
+  completeOrderCta: string;
+  comparePickOneMore: string;
+  howToOrderStep1: string;
+  howToOrderStep2: string;
+  howToOrderStep3: string;
   heroSlides: [
     { subtitle: string; title: string; cta: string },
     { subtitle: string; title: string; cta: string },
@@ -326,6 +385,65 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     errPhone: 'تکایە ژمارەی مۆبایلی دروست بنووسە.',
     errCity: 'تکایە شارەکەت هەڵبژێرە.',
     errAddress: 'تکایە ناونیشانی ورد بنووسە.',
+    findMySize: 'قیاسی گونجاو بزانە',
+    sizeChartCm: 'خشتەی قیاس (CM)',
+    sizeFinderTitle: 'دۆزینەوەی قیاسی گونجاو',
+    weightKgLabel: 'کێش (kg)',
+    heightCmLabel: 'باڵا (cm)',
+    recommendedSizeLabel: 'قیاسی پێشنیارکراو',
+    selectThisSize: 'هەڵبژاردنی ئەم قیاسە',
+    sizeFinderNote: 'بەپێی قیاسی ستانداردی جلوبەرگی پیاوان',
+    shareBtn: 'ناردن',
+    shareWithFriend: 'ناردن بۆ هاوڕێ',
+    shareViaWhatsapp: 'ناردن لە واتساپ',
+    budgetLabel: 'بودجە',
+    priceAll: 'هەمووی',
+    priceUnder50k: 'تا ٥٠,٠٠٠',
+    price50k100k: '٥٠,٠٠٠ – ١٠٠,٠٠٠',
+    price100k150k: '١٠٠,٠٠٠ – ١٥٠,٠٠٠',
+    priceOver150k: 'سەروو ١٥٠,٠٠٠',
+    helpMeChoose: 'چی هەڵبژێرم؟',
+    finderStep1Title: 'بۆ کێ دەتەوێت؟',
+    finderStep2Title: 'کام بەشەت دەوێت؟',
+    finderSeasonTitle: 'چ جۆرە بۆنێک؟',
+    finderStep3Title: 'بودجەت چەندە؟',
+    finderGiftAll: 'دیاری / هەمووی',
+    finderBagsAcc: 'جانتا و ئێکسسوارات',
+    finderSeasonWinter: 'زستانە و توند',
+    finderSeasonSummer: 'هاوینە و فێنک',
+    finderSeasonAll: 'هەموو کات',
+    finderBudgetAny: 'گرنگ نییە',
+    finderBudget50k100k: '٥٠ – ١٠٠,٠٠٠',
+    finderBudget100k150k: '١٠٠ – ١٥٠,٠٠٠',
+    finderResultsTitle: 'باشترین پێشنیارەکان بۆ تۆ',
+    finderFallbackNote: 'نزیکترین بەرهەمە بەردەستەکان بەپێی هەڵبژاردنەکەت',
+    finderRestart: 'دەستپێکردنەوە',
+    compareBtn: 'بەراورد',
+    inCompareBtn: 'لە بەراورددایە',
+    compareLimitToast: 'تەنها ٢ کاڵا دەکرێت بەراورد بکرێت',
+    compareTitle: 'بەراوردکردنی کاڵاکان',
+    compareRemove: 'لادان',
+    compareClearAll: 'پاککردنەوەی بەراورد',
+    comparePickSecond: 'کاڵایەکی تر لە فرۆشگا هەڵبژێرە بۆ بەراوردکردن',
+    compareStockLabel: 'بەردەستی',
+    compareBrandLabel: 'براند',
+    compareSizesLabel: 'قیاسەکان',
+    compareImage1: 'وێنەی ١',
+    compareImage2: 'وێنەی ٢',
+    compareNoImage2: 'وێنەی ٢ بەردەست نییە',
+    compareDescriptionLabel: 'وردەکاری',
+    finderPriceRangeInfo: (min, max) => `نرخی بەردەست لەم بەشەدا: لە ${min} تا ${max}`,
+    finderAllPrices: 'هەموو نرخەکان',
+    finderEmptyStrict: 'لەم بەشە و بودجەیەدا کاڵا بەردەست نییە',
+    finderViewAllPrices: 'بینینی هەموو نرخەکان لەم بەشەدا',
+    finderItemCount: (count) => `${count} کاڵا`,
+    buyNow: 'کڕینی خێرا (ئێستا داوای بکە)',
+    addedToCartSuccess: 'خرایە ناو سەبەتە!',
+    completeOrderCta: 'تەواوکردنی داواکاری',
+    comparePickOneMore: 'کاڵایەکی تریش هەڵبژێرە',
+    howToOrderStep1: '١. کاڵا هەڵبژێرە',
+    howToOrderStep2: '٢. زانیاری بنووسە',
+    howToOrderStep3: '٣. لە واتساپ بینێرە',
     heroSlides: [
       {
         subtitle: 'ستایل · کوالێتی · شیکپۆشی',
@@ -500,6 +618,65 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     errPhone: 'يرجى إدخال رقم هاتف صحيح.',
     errCity: 'يرجى اختيار المدينة.',
     errAddress: 'يرجى إدخال العنوان بالتفصيل.',
+    findMySize: 'اعرف مقاسك المناسب',
+    sizeChartCm: 'جدول المقاسات (CM)',
+    sizeFinderTitle: 'حاسبة المقاس المناسب',
+    weightKgLabel: 'الوزن (kg)',
+    heightCmLabel: 'الطول (cm)',
+    recommendedSizeLabel: 'المقاس المقترح',
+    selectThisSize: 'اختيار هذا المقاس',
+    sizeFinderNote: 'حسب القياسات القياسية لملابس الرجال',
+    shareBtn: 'مشاركة',
+    shareWithFriend: 'إرسال لصديق',
+    shareViaWhatsapp: 'مشاركة عبر واتساب',
+    budgetLabel: 'الميزانية',
+    priceAll: 'الكل',
+    priceUnder50k: 'حتى 50,000',
+    price50k100k: '50,000 – 100,000',
+    price100k150k: '100,000 – 150,000',
+    priceOver150k: 'فوق 150,000',
+    helpMeChoose: 'ماذا أختار؟',
+    finderStep1Title: 'لمن تبحث؟',
+    finderStep2Title: 'أي قسم تفضل؟',
+    finderSeasonTitle: 'أي نوع عطر؟',
+    finderStep3Title: 'ما هي ميزانيتك؟',
+    finderGiftAll: 'هدية / الكل',
+    finderBagsAcc: 'حقائب وإكسسوارات',
+    finderSeasonWinter: 'شتوي وفواح',
+    finderSeasonSummer: 'صيفي ومنعش',
+    finderSeasonAll: 'طوال العام',
+    finderBudgetAny: 'لا يهم',
+    finderBudget50k100k: '50 – 100,000',
+    finderBudget100k150k: '100 – 150,000',
+    finderResultsTitle: 'أفضل الترشيحات لك',
+    finderFallbackNote: 'أقرب المنتجات المتوفرة لاختيارك',
+    finderRestart: 'إعادة الاختيار',
+    compareBtn: 'مقارنة',
+    inCompareBtn: 'في المقارنة',
+    compareLimitToast: 'يمكن مقارنة منتجين كحد أقصى',
+    compareTitle: 'مقارنة المنتجات',
+    compareRemove: 'إزالة',
+    compareClearAll: 'مسح المقارنة',
+    comparePickSecond: 'اختر منتجاً ثانياً للمقارنة',
+    compareStockLabel: 'التوفر',
+    compareBrandLabel: 'الماركة',
+    compareSizesLabel: 'المقاسات',
+    compareImage1: 'صورة ١',
+    compareImage2: 'صورة ٢',
+    compareNoImage2: 'لا توجد صورة ثانية',
+    compareDescriptionLabel: 'الوصف',
+    finderPriceRangeInfo: (min, max) => `الأسعار المتوفرة في هذا القسم: من ${min} إلى ${max}`,
+    finderAllPrices: 'كل الأسعار',
+    finderEmptyStrict: 'لا توجد منتجات متوفرة بهذا القسم والميزانية',
+    finderViewAllPrices: 'عرض جميع الأسعار في هذا القسم',
+    finderItemCount: (count) => `${count} منتج`,
+    buyNow: 'شراء سريع الآن',
+    addedToCartSuccess: 'تمت الإضافة للسلة!',
+    completeOrderCta: 'إكمال الطلب',
+    comparePickOneMore: 'اختر منتجاً آخر للمقارنة',
+    howToOrderStep1: '١. اختر المنتج',
+    howToOrderStep2: '٢. اكتب معلوماتك',
+    howToOrderStep3: '٣. أرسل عبر واتساب',
     heroSlides: [
       {
         subtitle: 'أناقة · جودة · فخامة',
@@ -674,6 +851,65 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     errPhone: 'Please enter a valid phone number.',
     errCity: 'Please select a city for delivery.',
     errAddress: 'Please enter your delivery address.',
+    findMySize: 'Find My Size',
+    sizeChartCm: 'Size Chart (CM)',
+    sizeFinderTitle: 'Smart Size Finder',
+    weightKgLabel: 'Weight (kg)',
+    heightCmLabel: 'Height (cm)',
+    recommendedSizeLabel: 'Recommended Size',
+    selectThisSize: 'Select This Size',
+    sizeFinderNote: 'Based on standard menswear sizing',
+    shareBtn: 'Share',
+    shareWithFriend: 'Send to Friend',
+    shareViaWhatsapp: 'Share via WhatsApp',
+    budgetLabel: 'Budget',
+    priceAll: 'All',
+    priceUnder50k: 'Up to 50K',
+    price50k100k: '50K – 100K',
+    price100k150k: '100K – 150K',
+    priceOver150k: 'Over 150K',
+    helpMeChoose: 'Help Me Choose',
+    finderStep1Title: 'Who is it for?',
+    finderStep2Title: 'Which category?',
+    finderSeasonTitle: 'What scent vibe?',
+    finderStep3Title: 'What is your budget?',
+    finderGiftAll: 'Gift / All',
+    finderBagsAcc: 'Bags & Accessories',
+    finderSeasonWinter: 'Winter & Bold',
+    finderSeasonSummer: 'Summer & Fresh',
+    finderSeasonAll: 'All Year',
+    finderBudgetAny: 'Any Budget',
+    finderBudget50k100k: '50K – 100K',
+    finderBudget100k150k: '100K – 150K',
+    finderResultsTitle: 'Top Picks For You',
+    finderFallbackNote: 'Closest available matches for your selection',
+    finderRestart: 'Start Over',
+    compareBtn: 'Compare',
+    inCompareBtn: 'Added',
+    compareLimitToast: 'You can compare up to 2 items',
+    compareTitle: 'Compare Products',
+    compareRemove: 'Remove',
+    compareClearAll: 'Clear Compare',
+    comparePickSecond: 'Pick a second item to compare',
+    compareStockLabel: 'Availability',
+    compareBrandLabel: 'Brand',
+    compareSizesLabel: 'Sizes',
+    compareImage1: 'Image 1',
+    compareImage2: 'Image 2',
+    compareNoImage2: 'No 2nd image',
+    compareDescriptionLabel: 'Description',
+    finderPriceRangeInfo: (min, max) => `Available prices in this category: ${min} to ${max}`,
+    finderAllPrices: 'All Prices',
+    finderEmptyStrict: 'No items available in this category and budget',
+    finderViewAllPrices: 'View all prices in this category',
+    finderItemCount: (count) => `${count} items`,
+    buyNow: 'Buy Now',
+    addedToCartSuccess: 'Added to bag!',
+    completeOrderCta: 'Checkout',
+    comparePickOneMore: 'Pick one more item',
+    howToOrderStep1: '1. Pick item',
+    howToOrderStep2: '2. Enter details',
+    howToOrderStep3: '3. Send on WhatsApp',
     heroSlides: [
       {
         subtitle: 'Style · Quality · Elegance',

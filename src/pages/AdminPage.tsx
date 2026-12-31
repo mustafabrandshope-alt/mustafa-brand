@@ -748,6 +748,44 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
     }
   };
 
+  const handleBulkSetGender = async (genderValue: 'men' | 'women' | 'unisex') => {
+    if (selectedProductIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const selectedItems = products.filter((p) => selectedProductIds.includes(p.id));
+      const updates = selectedItems.map((p) => ({
+        id: p.id,
+        nextSpecs: { ...(p.specs || {}), gender: genderValue },
+      }));
+
+      await Promise.all(
+        updates.map(async (u) => {
+          const { error } = await supabase
+            .from(STORE_CONFIG.PRODUCTS_TABLE)
+            .update({ specs: u.nextSpecs })
+            .eq('id', u.id);
+          if (error) throw error;
+        })
+      );
+
+      const mapById = new Map(updates.map((u) => [u.id, u.nextSpecs]));
+      setProducts((prev) =>
+        prev.map((p) =>
+          mapById.has(p.id) ? { ...p, specs: mapById.get(p.id) ?? p.specs } : p
+        )
+      );
+
+      const genderLabel =
+        genderValue === 'men' ? 'پیاوان' : genderValue === 'women' ? 'ئافرەتان' : 'هەردوولا';
+      showToast(`ڕەگەزی «${genderLabel}» بۆ ${formatNumber(updates.length)} کاڵا دانرا`);
+      setSelectedProductIds([]);
+    } catch (err: unknown) {
+      setProductsError(err instanceof Error ? err.message : 'هەڵە لە دانانی ڕەگەزی بە کۆمەڵ');
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
   const handleBulkApplyDiscount = async (pctValue: number) => {
     if (selectedProductIds.length === 0) return;
     const pct = Math.min(90, Math.max(0, Math.round(pctValue)));
@@ -1605,6 +1643,35 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                     <EyeOff className="h-3.5 w-3.5" />
                     <span>شاردنەوە</span>
                   </button>
+
+                  {/* Bulk Gender Assignment */}
+                  <div className="flex items-center gap-1 rounded-lg border border-white/15 bg-[#0A0A0B] px-2 py-1">
+                    <span className="px-1 text-[11px] text-[#F8F7F4]/55">ڕەگەز:</span>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkSetGender('men')}
+                      className="rounded-md border border-white/10 px-2 py-1 text-[11px] font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-50"
+                    >
+                      پیاوان
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkSetGender('women')}
+                      className="rounded-md border border-white/10 px-2 py-1 text-[11px] font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-50"
+                    >
+                      ئافرەتان
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bulkBusy}
+                      onClick={() => handleBulkSetGender('unisex')}
+                      className="rounded-md border border-white/10 px-2 py-1 text-[11px] font-medium text-[#F8F7F4]/85 transition-colors hover:border-[#D4AF37] hover:text-[#D4AF37] disabled:opacity-50"
+                    >
+                      هەردوولا
+                    </button>
+                  </div>
 
                   {/* Bulk Delete */}
                   <button

@@ -1,4 +1,4 @@
-import { useEffect, useState, FormEvent } from 'react';
+import { useEffect, useRef, useState, FormEvent } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   X,
@@ -39,6 +39,7 @@ interface CartDrawerProps {
   deliveryFees?: Record<string, number>;
   deliveryNote?: string;
   whatsappNumber?: string;
+  initialStep?: 'bag' | 'checkout';
   onClose: () => void;
   onUpdateQty: (
     productId: string,
@@ -91,6 +92,7 @@ export function CartDrawer({
   deliveryFees,
   deliveryNote,
   whatsappNumber,
+  initialStep = 'bag',
   onClose,
   onUpdateQty,
   onRemoveItem,
@@ -99,7 +101,8 @@ export function CartDrawer({
   const t = TRANSLATIONS[lang];
   const isRtl = t.dir === 'rtl';
 
-  const [step, setStep] = useState<CartStep>('bag');
+  const [step, setStep] = useState<CartStep>(initialStep);
+  const prevIsOpenRef = useRef(false);
   const [customerName, setCustomerName] = useState(() => loadSavedCustomerInfo().name);
   const [phone, setPhone] = useState(() => loadSavedCustomerInfo().phone);
   const [selectedCity, setSelectedCity] = useState(() => loadSavedCustomerInfo().city);
@@ -114,11 +117,22 @@ export function CartDrawer({
   } | null>(null);
 
   useEffect(() => {
-    if (!isOpen && step === 'confirmed') {
+    const wasOpen = prevIsOpenRef.current;
+    prevIsOpenRef.current = isOpen;
+
+    if (isOpen && !wasOpen) {
+      setPreparedOrder(null);
+      setFormError(null);
+      if (initialStep === 'checkout' && items.length > 0) {
+        setStep('checkout');
+      } else {
+        setStep('bag');
+      }
+    } else if (!isOpen && step === 'confirmed') {
       setStep('bag');
       setPreparedOrder(null);
     }
-  }, [isOpen, step]);
+  }, [isOpen, initialStep, items.length, step]);
 
   useEffect(() => {
     if (step === 'checkout' && items.length === 0) {

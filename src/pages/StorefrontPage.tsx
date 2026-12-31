@@ -14,6 +14,11 @@ import {
   X,
   Info,
   Truck,
+  Sparkles,
+  Scale,
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -47,6 +52,7 @@ import {
   getResolvedCategories,
   getResolvedCategoryImage,
   resolveHeroSlideUrls,
+  resolveStoreFeatures,
 } from '../lib/storeSettings';
 import {
   buildWhatsAppUrl,
@@ -71,6 +77,12 @@ import { SeasonalParticles } from '../components/SeasonalParticles';
 import { StorefrontHeader } from '../components/StorefrontHeader';
 import { MobileBottomBar } from '../components/MobileBottomBar';
 import { MonogramImage } from '../components/MonogramImage';
+import {
+  HelpMeChooseModal,
+  matchesPriceRange,
+  PriceRangeKey,
+} from '../components/HelpMeChooseModal';
+import { CompareModal } from '../components/CompareModal';
 
 interface StorefrontPageProps {
   onNavigateAdmin: () => void;
@@ -163,6 +175,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     [storeSettings]
   );
 
+  const features = useMemo(
+    () => resolveStoreFeatures(storeSettings),
+    [storeSettings]
+  );
+
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [selectedShoeSize, setSelectedShoeSize] = useState<string>('all');
@@ -173,6 +190,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [selectedCosmeticType, setSelectedCosmeticType] = useState<string>('all');
   const [selectedCosmeticGender, setSelectedCosmeticGender] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('newest');
+  const [selectedPriceRange, setSelectedPriceRange] = useState<PriceRangeKey>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [inStockOnly, setInStockOnly] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -192,14 +210,31 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [preselectedColor, setPreselectedColor] = useState<string | undefined>(undefined);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  const [cartInitialStep, setCartInitialStep] = useState<'bag' | 'checkout'>('bag');
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isFinderOpen, setIsFinderOpen] = useState(false);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
+  const [isCompareOpen, setIsCompareOpen] = useState(false);
   const [isDeliveryInfoOpen, setIsDeliveryInfoOpen] = useState(false);
   const [isMobileSettingsOpen, setIsMobileSettingsOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
+  const [infoToast, setInfoToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const adminTapCountRef = useRef(0);
   const adminTapTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (adminTapTimerRef.current !== null) {
+        window.clearTimeout(adminTapTimerRef.current);
+      }
+    };
+  }, []);
 
   const handleCopyrightTap = () => {
     adminTapCountRef.current += 1;
@@ -448,6 +483,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
+    selectedPriceRange,
     searchQuery,
     sortBy,
     inStockOnly,
@@ -637,6 +673,10 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         return false;
       }
 
+      if (selectedPriceRange !== 'all' && !matchesPriceRange(getEffectivePrice(p), selectedPriceRange)) {
+        return false;
+      }
+
       if (activeTab === 'shoes' && selectedShoeSize !== 'all') {
         const sizesArray = parseSizesList(p.specs);
         if (sizesArray.length > 0) {
@@ -718,6 +758,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     selectedBagGender,
     selectedCosmeticType,
     selectedCosmeticGender,
+    selectedPriceRange,
     searchQuery,
     sortBy,
     inStockOnly,
@@ -750,6 +791,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (selectedBrand !== 'all') count += 1;
+    if (selectedPriceRange !== 'all') count += 1;
     if (sortBy !== 'newest') count += 1;
     if (inStockOnly) count += 1;
     if (activeTab === 'shoes' && selectedShoeSize !== 'all') count += 1;
@@ -762,6 +804,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     return count;
   }, [
     selectedBrand,
+    selectedPriceRange,
     sortBy,
     inStockOnly,
     activeTab,
@@ -822,25 +865,64 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     storeSettings.delivery_note_en,
   ]);
 
+  const compareProducts = useMemo(() => {
+    const byId = new Map<string, Product>();
+    products.forEach((p) => byId.set(p.id, p));
+    return compareIds.map((id) => byId.get(id)).filter((p): p is Product => Boolean(p)).slice(0, 2);
+  }, [products, compareIds]);
+
+  const compareSet = useMemo(() => new Set(compareIds), [compareIds]);
+
   const toggleWishlist = useCallback((productId: string) => {
     setWishlistIds((prev) =>
       prev.includes(productId) ? prev.filter((id) => id !== productId) : [productId, ...prev]
     );
   }, []);
 
+  const handleToggleCompare = useCallback(
+    (product: Product) => {
+      if (compareIds.includes(product.id)) {
+        setCompareIds((prev) => prev.filter((id) => id !== product.id));
+        return;
+      }
+      if (compareIds.length >= 2) {
+        setInfoToast(t.compareLimitToast);
+        window.setTimeout(() => setInfoToast(null), 2400);
+        return;
+      }
+      const next = [...compareIds, product.id];
+      setCompareIds(next);
+      if (next.length === 2) {
+        setSelectedProduct(null);
+        setPreselectedColor(undefined);
+        setIsCompareOpen(true);
+      }
+    },
+    [compareIds, t.compareLimitToast]
+  );
+
+  const handleRemoveCompare = useCallback(
+    (productId: string) => {
+      const next = compareIds.filter((id) => id !== productId);
+      setCompareIds(next);
+      if (next.length === 0) setIsCompareOpen(false);
+    },
+    [compareIds]
+  );
+
   const openProductModal = useCallback((product: Product, colorName?: string) => {
     setSelectedProduct(product);
     setPreselectedColor(colorName?.trim() || undefined);
   }, []);
 
-  const handleAddToCart = useCallback(
+  const upsertCartItem = useCallback(
     (
       product: Product,
       selectedSize?: string,
       selectedColor?: string,
       selectedColorImage?: string
     ) => {
-      if (product.stock_qty <= 0) return;
+      if (product.stock_qty <= 0) return null;
       const normalizedSize = selectedSize?.trim() || undefined;
       const normalizedColor = selectedColor?.trim() || undefined;
       const normalizedColorImage = selectedColorImage?.trim() || undefined;
@@ -879,15 +961,55 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         ];
       });
 
-      const metaParts = [normalizedColor, normalizedSize].filter(Boolean);
+      return { normalizedSize, normalizedColor };
+    },
+    []
+  );
+
+  const handleAddToCart = useCallback(
+    (
+      product: Product,
+      selectedSize?: string,
+      selectedColor?: string,
+      selectedColorImage?: string
+    ) => {
+      const added = upsertCartItem(product, selectedSize, selectedColor, selectedColorImage);
+      if (!added) return;
+
+      const metaParts = [added.normalizedColor, added.normalizedSize].filter(Boolean);
       setAddedToast(
         metaParts.length > 0 ? `${product.name} (${metaParts.join(' • ')})` : product.name
       );
-      window.setTimeout(() => {
-        setAddedToast((curr) => (curr?.startsWith(product.name) ? null : curr));
-      }, 2400);
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      toastTimerRef.current = window.setTimeout(() => {
+        setAddedToast(null);
+        toastTimerRef.current = null;
+      }, 4000);
     },
-    []
+    [upsertCartItem]
+  );
+
+  const handleBuyNow = useCallback(
+    (
+      product: Product,
+      selectedSize?: string,
+      selectedColor?: string,
+      selectedColorImage?: string
+    ) => {
+      const added = upsertCartItem(product, selectedSize, selectedColor, selectedColorImage);
+      if (!added) return;
+
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = null;
+      }
+      setAddedToast(null);
+      setCartInitialStep('checkout');
+      setIsCartOpen(true);
+    },
+    [upsertCartItem]
   );
 
   const handleUpdateCartQty = (
@@ -941,6 +1063,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setSelectedBagGender('all');
     setSelectedCosmeticType('all');
     setSelectedCosmeticGender('all');
+    setSelectedPriceRange('all');
     setSearchQuery('');
     setSortBy('newest');
     setInStockOnly(false);
@@ -989,7 +1112,10 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   }, []);
 
   const handleOpenWishlist = useCallback(() => setIsWishlistOpen(true), []);
-  const handleOpenCart = useCallback(() => setIsCartOpen(true), []);
+  const handleOpenCart = useCallback(() => {
+    setCartInitialStep('bag');
+    setIsCartOpen(true);
+  }, []);
   const handleOpenMobileSettings = useCallback(() => setIsMobileSettingsOpen(true), []);
   const handleScrollHome = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1257,7 +1383,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         </section>
 
         {/* High-Contrast Editorial Special Discounts Banner (Shown only when discounted items exist) */}
-        {storeSettings.show_offers_banner !== false && discountedProducts.length > 0 && (
+        {features.show_discounts && discountedProducts.length > 0 && (
           <section aria-label={t.specialOffersTitle} className="mt-4 sm:mt-6">
             <div className="relative overflow-hidden rounded-2xl bg-gradient-to-l from-[#111114] via-[#1C1C22] to-[#111114] p-4 text-white shadow-md sm:p-6 dark:from-white dark:via-zinc-100 dark:to-white dark:text-[#111114]">
               <div
@@ -1520,7 +1646,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         )}
 
         {/* New Arrivals Showcase (4 Newest In-Stock Items With Photos, Home View Only) */}
-        {storeSettings.show_new_arrivals !== false &&
+        {features.show_new_arrivals &&
           activeTab === 'all' &&
           !searchQuery.trim() &&
           (loading || newArrivalProducts.length > 0) && (
@@ -1566,6 +1692,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     <ProductCard
                       key={`na-${product.id}`}
                       product={product}
+                      categories={resolvedCategories}
                       lang={lang}
                       isWishlisted={wishlistSet.has(product.id)}
                       onSelect={openProductModal}
@@ -1605,19 +1732,32 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => setIsFilterDrawerOpen(true)}
-              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-white px-4 py-1.5 text-xs font-semibold text-[#111111] transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-white dark:hover:border-white whitespace-nowrap"
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              <span>{t.filterShort}</span>
-              {activeFilterCount > 0 && (
-                <span className="font-tabular flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-bold text-white dark:bg-white dark:text-[#09090B]">
-                  {activeFilterCount}
-                </span>
+            <div className="flex shrink-0 items-center gap-2">
+              {features.smart_finder && (
+                <button
+                  type="button"
+                  onClick={() => setIsFinderOpen(true)}
+                  className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[#111111]/15 bg-[#111111] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-[#27272A] dark:border-white/15 dark:bg-white dark:text-[#09090B] dark:hover:bg-[#E4E4E7] whitespace-nowrap"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{t.helpMeChoose}</span>
+                </button>
               )}
-            </button>
+
+              <button
+                type="button"
+                onClick={() => setIsFilterDrawerOpen(true)}
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-white px-4 py-1.5 text-xs font-semibold text-[#111111] transition-colors hover:border-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-white dark:hover:border-white whitespace-nowrap"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                <span>{t.filterShort}</span>
+                {activeFilterCount > 0 && (
+                  <span className="font-tabular flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#111111] px-1 text-[10px] font-bold text-white dark:bg-white dark:text-[#09090B]">
+                    {activeFilterCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Compact Scrollable Sub-Type Filter Pills for Clothes, Accessories & Cosmetic */}
@@ -1728,6 +1868,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     <ProductCard
                       key={product.id}
                       product={product}
+                      categories={resolvedCategories}
                       lang={lang}
                       isWishlisted={wishlistSet.has(product.id)}
                       onSelect={openProductModal}
@@ -1804,7 +1945,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         </section>
 
         {/* Compact Recently Viewed Strip (ONLY when 2+ products have been viewed) */}
-        {recentlyViewedProducts.length >= 2 && (
+        {features.recently_viewed && recentlyViewedProducts.length >= 2 && (
           <section
             aria-label={t.recentlyViewedTitle}
             className="border-t border-[#E4E4E7] py-6 dark:border-[#27272A]"
@@ -1856,6 +1997,31 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
           </section>
         )}
       </main>
+
+      {/* Ultra-Simple 3-Step Order Guide Strip */}
+      <section className="border-t border-zinc-200/80 bg-[#FAFAFB] py-3.5 dark:border-zinc-800/80 dark:bg-[#0D0D10]">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-center gap-x-2.5 gap-y-2 px-4 text-[11px] font-semibold text-[#3F3F46] dark:text-[#D4D4D8] sm:gap-x-4 sm:text-xs">
+          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-zinc-200/90 bg-white px-3 py-1.5 shadow-2xs dark:border-zinc-800 dark:bg-[#141417]">
+            {t.howToOrderStep1}
+          </span>
+          {isRtl ? (
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+          ) : (
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+          )}
+          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-zinc-200/90 bg-white px-3 py-1.5 shadow-2xs dark:border-zinc-800 dark:bg-[#141417]">
+            {t.howToOrderStep2}
+          </span>
+          {isRtl ? (
+            <ArrowLeft className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+          ) : (
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+          )}
+          <span className="inline-flex items-center whitespace-nowrap rounded-full border border-zinc-200/90 bg-white px-3 py-1.5 shadow-2xs dark:border-zinc-800 dark:bg-[#141417]">
+            {t.howToOrderStep3}
+          </span>
+        </div>
+      </section>
 
       {/* Ultra-Slim Theme-Matched Footer */}
       <footer className="border-t border-zinc-200 bg-white pt-5 pb-6 text-[#111111] dark:border-zinc-800 dark:bg-[#111114] dark:text-white">
@@ -2062,6 +2228,37 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                       </option>
                     ))}
                   </select>
+                </div>
+
+                {/* Budget / Price Range Pills */}
+                <div>
+                  <p className="mb-2 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                    {t.budgetLabel}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {(
+                      [
+                        { key: 'all', label: t.priceAll },
+                        { key: 'under_50k', label: t.priceUnder50k },
+                        { key: '50k_100k', label: t.price50k100k },
+                        { key: '100k_150k', label: t.price100k150k },
+                        { key: 'over_150k', label: t.priceOver150k },
+                      ] as const
+                    ).map((opt) => (
+                      <button
+                        key={`drawer-price-${opt.key}`}
+                        type="button"
+                        onClick={() => setSelectedPriceRange(opt.key)}
+                        className={`min-h-[34px] rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                          selectedPriceRange === opt.key
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* In Stock Only Toggle */}
@@ -2466,15 +2663,91 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         )}
       </AnimatePresence>
 
-      {/* Subtle Add-to-Cart Toast */}
+      {/* Subtle Floating Compare Indicator Pill (ONLY when 1 or 2 items added) */}
+      {features.compare &&
+        compareProducts.length > 0 &&
+        !selectedProduct &&
+        !isCartOpen &&
+        !isWishlistOpen &&
+        !isCompareOpen && (
+        <div
+          className={`fixed bottom-20 z-40 inline-flex min-h-[42px] items-center gap-1 rounded-full border border-[#111111]/15 bg-[#111111] px-2 py-1 text-xs font-semibold text-white shadow-xl dark:border-white/20 dark:bg-white dark:text-[#09090B] md:bottom-6 ${
+            isRtl ? 'right-4' : 'left-4'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setIsCompareOpen(true)}
+            className="inline-flex min-h-[34px] items-center gap-2 rounded-full px-2.5 py-1 transition-opacity hover:opacity-85"
+          >
+            <Scale className="h-3.5 w-3.5 shrink-0" />
+            <span className="whitespace-nowrap">
+              {compareProducts.length === 1 ? t.comparePickOneMore : t.compareBtn}
+            </span>
+            <span
+              dir="ltr"
+              className="font-tabular rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold dark:bg-black/15"
+            >
+              {lang === 'en' ? `${compareProducts.length}/2` : compareProducts.length === 1 ? '١/٢' : '٢/٢'}
+            </span>
+          </button>
+          {compareProducts.length === 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                setCompareIds([]);
+                setIsCompareOpen(false);
+              }}
+              aria-label={t.compareClearAll}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/75 transition-colors hover:bg-white/15 hover:text-white dark:text-zinc-600 dark:hover:bg-black/10 dark:hover:text-black"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Clear Floating Add-to-Cart Toast with Checkout CTA (4 seconds) */}
       {addedToast && (
         <div
-          className={`fixed bottom-20 z-40 rounded-full border border-[#E4E4E7] bg-[#111111] px-4 py-2 text-xs text-white shadow-xl dark:border-[#27272A] dark:bg-white dark:text-[#09090B] md:bottom-6 ${
+          className={`fixed bottom-20 left-4 right-4 z-50 mx-auto flex max-w-md items-center justify-between gap-2.5 rounded-2xl border border-[#111111]/10 bg-[#111111] px-3.5 py-2.5 text-xs text-white shadow-2xl dark:border-white/15 dark:bg-white dark:text-[#09090B] sm:left-auto sm:right-auto sm:mx-0 md:bottom-6 ${
+            isRtl ? 'sm:left-5' : 'sm:right-5'
+          }`}
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400 dark:text-emerald-600" />
+            <span className="truncate font-semibold">{t.addedToCartSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (toastTimerRef.current !== null) {
+                window.clearTimeout(toastTimerRef.current);
+                toastTimerRef.current = null;
+              }
+              setAddedToast(null);
+              handleOpenCart();
+            }}
+            className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-white px-3 py-1.5 text-[11px] font-bold text-[#111111] transition-transform active:scale-95 dark:bg-[#111111] dark:text-white"
+          >
+            <span>{t.completeOrderCta}</span>
+            {isRtl ? (
+              <ArrowLeft className="h-3 w-3 shrink-0" />
+            ) : (
+              <ArrowRight className="h-3 w-3 shrink-0" />
+            )}
+          </button>
+        </div>
+      )}
+
+      {/* Subtle Info Toast (e.g. Compare limit) */}
+      {infoToast && !addedToast && (
+        <div
+          className={`fixed bottom-20 z-[60] rounded-full border border-[#E4E4E7] bg-[#111111] px-4 py-2 text-xs font-semibold text-white shadow-xl dark:border-[#27272A] dark:bg-white dark:text-[#09090B] md:bottom-6 ${
             isRtl ? 'left-5' : 'right-5'
           }`}
         >
-          <span className="font-semibold">{t.addedToast}:</span>{' '}
-          <span dir="ltr">{addedToast}</span>
+          {infoToast}
         </div>
       )}
 
@@ -2490,7 +2763,12 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }
         preselectedColor={preselectedColor}
         isWishlisted={selectedProduct ? wishlistSet.has(selectedProduct.id) : false}
+        isInCompare={selectedProduct ? compareSet.has(selectedProduct.id) : false}
+        showSizeFinder={features.size_finder}
+        showShareButton={features.share_button}
+        showWhatsappInquiry={features.whatsapp_inquiry}
         onToggleWishlist={toggleWishlist}
+        onToggleCompare={features.compare ? handleToggleCompare : undefined}
         onClose={() => {
           setSelectedProduct(null);
           setPreselectedColor(undefined);
@@ -2502,7 +2780,37 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }}
         onSelectProduct={(p) => openProductModal(p)}
         onAddToCart={handleAddToCart}
+        onBuyNow={handleBuyNow}
       />
+
+      {/* Interactive Help Me Choose Modal */}
+      {features.smart_finder && (
+        <HelpMeChooseModal
+          isOpen={isFinderOpen}
+          products={products}
+          categories={resolvedCategories}
+          lang={lang}
+          onClose={() => setIsFinderOpen(false)}
+          onSelectProduct={(p) => openProductModal(p)}
+        />
+      )}
+
+      {/* Side-by-Side 2-Product Compare Modal */}
+      {features.compare && (
+        <CompareModal
+          isOpen={isCompareOpen}
+          items={compareProducts}
+          lang={lang}
+          onClose={() => setIsCompareOpen(false)}
+          onRemoveItem={handleRemoveCompare}
+          onClearAll={() => {
+            setCompareIds([]);
+            setIsCompareOpen(false);
+          }}
+          onSelectProduct={(p) => openProductModal(p)}
+          onAddToCart={handleAddToCart}
+        />
+      )}
 
       {/* Slide-Over Wishlist Drawer */}
       <WishlistDrawer
@@ -2577,12 +2885,16 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       {/* Slide-Over Cart Drawer */}
       <CartDrawer
         isOpen={isCartOpen}
+        initialStep={cartInitialStep}
         lang={lang}
         items={cart}
         deliveryFees={storeSettings.delivery_fees}
         deliveryNote={liveDeliveryNote}
         whatsappNumber={storeSettings.whatsapp_number}
-        onClose={() => setIsCartOpen(false)}
+        onClose={() => {
+          setIsCartOpen(false);
+          setCartInitialStep('bag');
+        }}
         onUpdateQty={handleUpdateCartQty}
         onRemoveItem={handleRemoveCartItem}
         onClearCart={() => setCart([])}

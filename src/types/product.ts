@@ -219,6 +219,17 @@ export interface HeroSlideSetting {
   image_url?: string;
 }
 
+export interface StoreFeaturesConfig {
+  smart_finder?: boolean;
+  compare?: boolean;
+  size_finder?: boolean;
+  recently_viewed?: boolean;
+  whatsapp_inquiry?: boolean;
+  share_button?: boolean;
+  show_discounts?: boolean;
+  show_new_arrivals?: boolean;
+}
+
 export interface StoreSettingsData {
   default_theme?: 'light' | 'dark';
   products_per_page?: 4 | 8 | 12 | 16;
@@ -226,6 +237,7 @@ export interface StoreSettingsData {
   show_categories_section?: boolean;
   show_new_arrivals?: boolean;
   seasonal_effect?: SeasonalEffectMode;
+  features?: StoreFeaturesConfig;
   categories?: StoreCategory[];
   hero_slides?: {
     1?: HeroSlideSetting;

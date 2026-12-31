@@ -5,8 +5,44 @@ import {
   CategoryKey,
   CITY_DELIVERY_OPTIONS,
   StoreCategory,
+  StoreFeaturesConfig,
   StoreSettingsData,
 } from '../types/product';
+
+export const DEFAULT_STORE_FEATURES: Required<StoreFeaturesConfig> = {
+  smart_finder: true,
+  compare: true,
+  size_finder: true,
+  recently_viewed: true,
+  whatsapp_inquiry: true,
+  share_button: true,
+  show_discounts: true,
+  show_new_arrivals: true,
+};
+
+export function resolveStoreFeatures(
+  settings?: StoreSettingsData | null
+): Required<StoreFeaturesConfig> {
+  const f = settings?.features || {};
+  return {
+    smart_finder: f.smart_finder ?? DEFAULT_STORE_FEATURES.smart_finder,
+    compare: f.compare ?? DEFAULT_STORE_FEATURES.compare,
+    size_finder: f.size_finder ?? DEFAULT_STORE_FEATURES.size_finder,
+    recently_viewed: f.recently_viewed ?? DEFAULT_STORE_FEATURES.recently_viewed,
+    whatsapp_inquiry: f.whatsapp_inquiry ?? DEFAULT_STORE_FEATURES.whatsapp_inquiry,
+    share_button: f.share_button ?? DEFAULT_STORE_FEATURES.share_button,
+    show_discounts:
+      f.show_discounts ??
+      (settings?.show_offers_banner !== undefined
+        ? settings.show_offers_banner
+        : DEFAULT_STORE_FEATURES.show_discounts),
+    show_new_arrivals:
+      f.show_new_arrivals ??
+      (settings?.show_new_arrivals !== undefined
+        ? settings.show_new_arrivals
+        : DEFAULT_STORE_FEATURES.show_new_arrivals),
+  };
+}
 
 export const SETTINGS_CACHE_KEY = 'mustafa_settings_cache';
 
@@ -38,6 +74,7 @@ export const DEFAULT_STORE_SETTINGS: Required<
   show_categories_section: true,
   show_new_arrivals: true,
   seasonal_effect: 'auto',
+  features: { ...DEFAULT_STORE_FEATURES },
   categories: CATEGORIES.map((c) => ({ ...c })),
   hero_slides: {
     1: { caption: '', link_category: 'none', disabled: false },
@@ -96,6 +133,7 @@ export function mergeStoreSettings(raw?: StoreSettingsData | null): StoreSetting
     ...DEFAULT_STORE_SETTINGS,
     ...safe,
     instagram_url: normalizedInstagramUrl,
+    features: resolveStoreFeatures(safe),
     categories: sanitizeCategoriesList(safe.categories),
     hero_slides: {
       1: { ...DEFAULT_STORE_SETTINGS.hero_slides?.[1], ...(safe.hero_slides?.[1] || {}) },

@@ -20,6 +20,10 @@ import {
   Bell,
   Heart,
   MessageCircle,
+  Ruler,
+  Share2,
+  Scale,
+  Zap,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -44,6 +48,7 @@ import {
 } from '../lib/supabase';
 import { Product, StoreCategory } from '../types/product';
 import { MonogramImage } from './MonogramImage';
+import { SizeGuidePanel } from './SizeGuidePanel';
 
 interface ProductModalProps {
   product: Product | null;
@@ -54,10 +59,21 @@ interface ProductModalProps {
   preselectedSize?: string;
   preselectedColor?: string;
   isWishlisted: boolean;
+  isInCompare?: boolean;
+  showSizeFinder?: boolean;
+  showShareButton?: boolean;
+  showWhatsappInquiry?: boolean;
   onToggleWishlist: (productId: string) => void;
+  onToggleCompare?: (product: Product) => void;
   onClose: () => void;
   onSelectProduct: (product: Product) => void;
   onAddToCart: (
+    product: Product,
+    selectedSize?: string,
+    selectedColor?: string,
+    selectedColorImage?: string
+  ) => void;
+  onBuyNow?: (
     product: Product,
     selectedSize?: string,
     selectedColor?: string,
@@ -74,10 +90,16 @@ export function ProductModal({
   preselectedSize,
   preselectedColor,
   isWishlisted,
+  isInCompare = false,
+  showSizeFinder = true,
+  showShareButton = true,
+  showWhatsappInquiry = true,
   onToggleWishlist,
+  onToggleCompare,
   onClose,
   onSelectProduct,
   onAddToCart,
+  onBuyNow,
 }: ProductModalProps) {
   const t = TRANSLATIONS[lang];
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -90,6 +112,8 @@ export function ProductModal({
   const [selectedColor, setSelectedColor] = useState<string>('');
   const [sizeError, setSizeError] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
+  const [showSizeGuide, setShowSizeGuide] = useState(false);
+  const [showShareFallback, setShowShareFallback] = useState(false);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const didSwipeRef = useRef(false);
 
@@ -118,6 +142,8 @@ export function ProductModal({
     setLightboxPan({ x: 0, y: 0 });
     setSizeError(false);
     setLinkCopied(false);
+    setShowSizeGuide(false);
+    setShowShareFallback(false);
     touchStartRef.current = null;
     didSwipeRef.current = false;
 
@@ -316,6 +342,22 @@ export function ProductModal({
       return;
     }
     onAddToCart(
+      product,
+      selectedSize || undefined,
+      activeColorVariant?.name || undefined,
+      activeColorVariant?.image_url || undefined
+    );
+    onClose();
+  };
+
+  const handleBuyNowClick = () => {
+    if (!product) return;
+    if (availableSizes.length > 0 && !selectedSize) {
+      setSizeError(true);
+      return;
+    }
+    const handler = onBuyNow ?? onAddToCart;
+    handler(
       product,
       selectedSize || undefined,
       activeColorVariant?.name || undefined,
@@ -587,6 +629,73 @@ export function ProductModal({
                       >
                         <Heart className={`h-3.5 w-3.5 ${isWishlisted ? 'fill-current' : ''}`} />
                       </button>
+
+                      {showShareButton && (
+                        <div className="relative">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const url = getProductShareUrl(product.code);
+                              const priceText = formatIQD(getEffectivePrice(product), lang);
+                              const shareText = `${product.name} — ${priceText}`;
+                              if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+                                try {
+                                  await navigator.share({
+                                    title: product.name,
+                                    text: shareText,
+                                    url,
+                                  });
+                                  return;
+                                } catch (err) {
+                                  if ((err as { name?: string })?.name === 'AbortError') return;
+                                }
+                              }
+                              setShowShareFallback((prev) => !prev);
+                            }}
+                            aria-label={t.shareWithFriend}
+                            title={t.shareWithFriend}
+                            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#E4E4E7] bg-[#F4F4F5] text-[#52525B] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                          </button>
+
+                          {showShareFallback && (
+                            <div
+                              className={`absolute top-10 z-30 w-48 overflow-hidden rounded-xl border border-[#E4E4E7] bg-white p-1.5 shadow-xl dark:border-[#27272A] dark:bg-[#141417] ${
+                                t.dir === 'rtl' ? 'left-0' : 'right-0'
+                              }`}
+                            >
+                              <a
+                                href={`https://wa.me/?text=${encodeURIComponent(
+                                  `${product.name} — ${formatIQD(getEffectivePrice(product), lang)}\n${getProductShareUrl(product.code)}`
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => setShowShareFallback(false)}
+                                className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] dark:text-white dark:hover:bg-[#1C1C21]"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                                <span>{t.shareViaWhatsapp}</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const url = getProductShareUrl(product.code);
+                                  const shareText = `${product.name} — ${formatIQD(getEffectivePrice(product), lang)}\n${url}`;
+                                  navigator.clipboard?.writeText(shareText);
+                                  setLinkCopied(true);
+                                  setShowShareFallback(false);
+                                  window.setTimeout(() => setLinkCopied(false), 2200);
+                                }}
+                                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-[#111111] hover:bg-[#F4F4F5] dark:text-white dark:hover:bg-[#1C1C21]"
+                              >
+                                <Link2 className="h-3.5 w-3.5 shrink-0" />
+                                <span>{t.copyLink}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <button
                         type="button"
@@ -973,7 +1082,11 @@ export function ProductModal({
                                   if (imgIdx >= 0) setActiveImageIdx(imgIdx);
                                 }
                               }}
-                              className={`inline-flex min-h-[38px] items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all ${
+                              className={`inline-flex min-h-[42px] items-center gap-2.5 border text-xs font-semibold transition-all ${
+                                cv.image_url
+                                  ? 'rounded-xl p-1 pe-3'
+                                  : 'rounded-full px-3 py-1.5'
+                              } ${
                                 isSelected
                                   ? 'border-[#111111] bg-[#111111] text-white shadow-sm dark:border-white dark:bg-white dark:text-[#09090B]'
                                   : 'border-[#E4E4E7] bg-[#F4F4F5] text-[#111111] hover:border-[#111111] dark:border-[#27272A] dark:bg-[#09090B] dark:text-white dark:hover:border-[#A1A1AA]'
@@ -983,7 +1096,7 @@ export function ProductModal({
                                 <img
                                   src={cv.image_url}
                                   alt={cv.name || `Color ${idx + 1}`}
-                                  className="h-5 w-5 shrink-0 rounded-full border border-black/15 bg-white object-cover"
+                                  className="h-11 w-11 shrink-0 rounded-lg border border-black/10 bg-white object-contain p-0.5"
                                 />
                               ) : (
                                 <span
@@ -1002,18 +1115,34 @@ export function ProductModal({
                   {/* Interactive Size Selection for Clothes & Shoes */}
                   {availableSizes.length > 0 && (
                     <div className="mt-5">
-                      <div className="mb-2 flex items-center justify-between">
-                        <span className="text-xs font-semibold text-[#111111] dark:text-white">
-                          {t.selectSize}
-                        </span>
-                        {selectedSize && (
-                          <span
-                            dir="ltr"
-                            className="font-tabular text-xs font-semibold text-[#111111] dark:text-white"
-                          >
-                            {selectedSize}
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <span className="text-xs font-semibold text-[#111111] dark:text-white">
+                            {t.selectSize}
                           </span>
-                        )}
+                          {selectedSize && (
+                            <span
+                              dir="ltr"
+                              className="font-tabular text-xs font-semibold text-[#52525B] dark:text-[#A1A1AA]"
+                            >
+                              {selectedSize}
+                            </span>
+                          )}
+                        </div>
+
+                        {showSizeFinder &&
+                          (normalizedCategory === 'clothes' || normalizedCategory === 'shoes') && (
+                            <button
+                              type="button"
+                              onClick={() => setShowSizeGuide((prev) => !prev)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-[#52525B] underline underline-offset-4 transition-colors hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white"
+                            >
+                              <Ruler className="h-3.5 w-3.5 shrink-0" />
+                              <span>
+                                {normalizedCategory === 'clothes' ? t.findMySize : t.sizeChartCm}
+                              </span>
+                            </button>
+                          )}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {availableSizes.map((sz) => (
@@ -1040,6 +1169,21 @@ export function ProductModal({
                           {t.selectSizeRequired}
                         </p>
                       )}
+                      {showSizeFinder &&
+                        showSizeGuide &&
+                        (normalizedCategory === 'clothes' || normalizedCategory === 'shoes') && (
+                          <SizeGuidePanel
+                            mode={normalizedCategory}
+                            lang={lang}
+                            availableSizes={availableSizes}
+                            selectedSize={selectedSize}
+                            onSelectSize={(sz) => {
+                              setSelectedSize(sz);
+                              setSizeError(false);
+                            }}
+                            onClose={() => setShowSizeGuide(false)}
+                          />
+                        )}
                     </div>
                   )}
 
@@ -1057,6 +1201,17 @@ export function ProductModal({
                     <span>{product.stock_qty <= 0 ? t.outOfStock : t.addToCart}</span>
                   </button>
 
+                  {product.stock_qty > 0 && onBuyNow && (
+                    <button
+                      type="button"
+                      onClick={handleBuyNowClick}
+                      className="mt-2.5 flex w-full min-h-[44px] items-center justify-center gap-2 rounded-full border border-[#111111] bg-transparent px-6 py-2.5 text-sm font-semibold text-[#111111] transition-colors hover:bg-[#111111]/5 active:scale-[0.99] dark:border-white dark:text-white dark:hover:bg-white/10"
+                    >
+                      <Zap className="h-4 w-4 shrink-0" />
+                      <span>{t.buyNow}</span>
+                    </button>
+                  )}
+
                   {product.stock_qty <= 0 && (
                     <a
                       href={getOutOfStockNotifyUrl(product.name, product.code, whatsappNumber)}
@@ -1069,20 +1224,51 @@ export function ProductModal({
                     </a>
                   )}
 
-                  <a
-                    href={getProductInquiryUrl(
-                      product.name,
-                      product.code,
-                      lang,
-                      whatsappNumber
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
-                    <span className="underline underline-offset-4">{t.askWhatsapp}</span>
-                  </a>
+                  {(showWhatsappInquiry || Boolean(onToggleCompare)) && (
+                    <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5">
+                      {showWhatsappInquiry && (
+                        <a
+                          href={getProductInquiryUrl(
+                            product.name,
+                            product.code,
+                            lang,
+                            whatsappNumber
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 py-1 text-xs font-medium text-[#52525B] transition-colors hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                          <span className="underline underline-offset-4">{t.askWhatsapp}</span>
+                        </a>
+                      )}
+
+                      {showWhatsappInquiry && onToggleCompare && (
+                        <span aria-hidden="true" className="text-[#D4D4D8] dark:text-[#3F3F46]">
+                          ·
+                        </span>
+                      )}
+
+                      {onToggleCompare && (
+                        <button
+                          type="button"
+                          onClick={() => onToggleCompare(product)}
+                          className={`inline-flex items-center gap-1.5 py-1 text-xs font-medium transition-colors ${
+                            isInCompare
+                              ? 'font-semibold text-[#111111] dark:text-white'
+                              : 'text-[#52525B] hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white'
+                          }`}
+                        >
+                          {isInCompare ? (
+                            <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          ) : (
+                            <Scale className="h-3.5 w-3.5 shrink-0" />
+                          )}
+                          <span>{isInCompare ? t.inCompareBtn : t.compareBtn}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
               </div>
             </div>

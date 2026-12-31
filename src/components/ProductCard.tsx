@@ -2,7 +2,9 @@ import { memo, useEffect, useRef, useState } from 'react';
 import { Heart, ShoppingBag } from 'lucide-react';
 import {
   formatIQD,
+  getCategoryLabel,
   getDiscountPercent,
+  getProductSubType,
   hasActiveDiscount,
   normalizeCategory,
   parseColorVariants,
@@ -10,11 +12,12 @@ import {
   SupportedLang,
 } from '../lib/format';
 import { TRANSLATIONS } from '../lib/i18n';
-import { Product } from '../types/product';
+import { Product, StoreCategory } from '../types/product';
 import { MonogramImage } from './MonogramImage';
 
 interface ProductCardProps {
   product: Product;
+  categories?: StoreCategory[];
   lang: SupportedLang;
   isWishlisted: boolean;
   onSelect: (product: Product, colorName?: string) => void;
@@ -29,6 +32,7 @@ interface ProductCardProps {
 
 export const ProductCard = memo(function ProductCard({
   product,
+  categories,
   lang,
   isWishlisted,
   onSelect,
@@ -36,6 +40,8 @@ export const ProductCard = memo(function ProductCard({
   onToggleWishlist,
 }: ProductCardProps) {
   const t = TRANSLATIONS[lang];
+  const typeLabel =
+    getProductSubType(product) || getCategoryLabel(product.category, lang, categories);
   const discounted = hasActiveDiscount(product);
   const discountPct = getDiscountPercent(product.price, product.discount_price);
   const isLowStock = product.stock_qty === 1 || product.stock_qty === 2;
@@ -262,9 +268,15 @@ export const ProductCard = memo(function ProductCard({
             )}
           </div>
 
+          {typeLabel && (
+            <p className="mt-1 truncate text-[11px] font-medium text-zinc-500 dark:text-zinc-400">
+              {typeLabel}
+            </p>
+          )}
+
           <h3
             dir="ltr"
-            className="mt-1 min-h-[2.4rem] font-latin text-xs font-medium leading-snug text-[#52525B] line-clamp-2 text-left dark:text-[#A1A1AA] sm:text-[13px]"
+            className="mt-0.5 min-h-[2.4rem] font-latin text-xs font-medium leading-snug text-[#52525B] line-clamp-2 text-left dark:text-[#A1A1AA] sm:text-[13px]"
           >
             {product.name}
           </h3>

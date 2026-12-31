@@ -20,7 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { formatNumber, slugifyCategoryKey } from '../../lib/format';
-import { getResolvedCategories, getResolvedCategoryImage } from '../../lib/storeSettings';
+import {
+  getResolvedCategories,
+  getResolvedCategoryImage,
+  resolveStoreFeatures,
+} from '../../lib/storeSettings';
 import { getHeroSlideUrl, HERO_SLIDE_FALLBACKS } from '../../lib/supabase';
 import {
   CATEGORIES,
@@ -28,6 +32,7 @@ import {
   HeroSlideSetting,
   SeasonalEffectMode,
   StoreCategory,
+  StoreFeaturesConfig,
   StoreSettingsData,
 } from '../../types/product';
 import { StoreLogo } from '../StoreLogo';
@@ -189,6 +194,30 @@ export function StoreSettingsTab({
       },
     });
   };
+
+  const resolvedFeatures = resolveStoreFeatures(settings);
+
+  const toggleFeature = (key: keyof StoreFeaturesConfig, nextValue: boolean) => {
+    const nextFeatures: StoreFeaturesConfig = {
+      ...resolvedFeatures,
+      [key]: nextValue,
+    };
+    const patch: Partial<StoreSettingsData> = { features: nextFeatures };
+    if (key === 'show_discounts') patch.show_offers_banner = nextValue;
+    if (key === 'show_new_arrivals') patch.show_new_arrivals = nextValue;
+    onChange({ ...settings, ...patch });
+  };
+
+  const FEATURE_TOGGLES: Array<{ key: keyof StoreFeaturesConfig; label: string; desc: string }> = [
+    { key: 'smart_finder', label: '✨ چی هەڵبژێرم؟', desc: 'یاریدەدەری دۆزینەوەی کاڵا بە ٣ هەنگاو' },
+    { key: 'compare', label: '⚖️ بەراوردکردنی ٢ کاڵا', desc: 'بەراوردی لای-بە-لای بە وێنەی ١ و ٢' },
+    { key: 'size_finder', label: '📏 ڕێنیشاندەری قیاس / سانتیمەتر', desc: 'حاسیبەی جلوبەرگ و خشتەی CM بۆ پێڵاو' },
+    { key: 'recently_viewed', label: 'دوایین سەیرکراوەکانت', desc: 'شریتی کاڵا سەیرکراوەکان لە خوارەوەی فرۆشگا' },
+    { key: 'whatsapp_inquiry', label: '💬 پرسیار لە واتساپ', desc: 'لینکی پرسیاری خێرا لەناو پەنجەرەی کاڵا' },
+    { key: 'share_button', label: '📤 دوگمەی شەیر', desc: 'ناردنی خێرای لینک بۆ هاوڕێ و سۆشیال میدیا' },
+    { key: 'show_discounts', label: 'بۆنەری داشکاندنەکان', desc: 'پیشاندانی بانەری داشکاندنە تایبەتەکان' },
+    { key: 'show_new_arrivals', label: 'نوێترین کاڵاکان', desc: 'پیشاندانی بەشی کاڵا نوێیەکان لە سەرەتادا' },
+  ];
 
   return (
     <div className="mt-6 space-y-6">
@@ -371,10 +400,8 @@ export function StoreSettingsTab({
               <span className="text-[#F8F7F4]/85">پیشاندانی هێمای داشکاندنی تایبەت</span>
               <input
                 type="checkbox"
-                checked={settings.show_offers_banner !== false}
-                onChange={(e) =>
-                  onChange({ ...settings, show_offers_banner: e.target.checked })
-                }
+                checked={resolvedFeatures.show_discounts !== false}
+                onChange={(e) => toggleFeature('show_discounts', e.target.checked)}
                 className="h-4 w-4 accent-[#D4AF37]"
               />
             </label>
@@ -383,10 +410,8 @@ export function StoreSettingsTab({
               <span className="text-[#F8F7F4]/85">پیشاندانی بەشی نوێترین کاڵاکان (New Arrivals)</span>
               <input
                 type="checkbox"
-                checked={settings.show_new_arrivals !== false}
-                onChange={(e) =>
-                  onChange({ ...settings, show_new_arrivals: e.target.checked })
-                }
+                checked={resolvedFeatures.show_new_arrivals !== false}
+                onChange={(e) => toggleFeature('show_new_arrivals', e.target.checked)}
                 className="h-4 w-4 accent-[#D4AF37]"
               />
             </label>
@@ -418,6 +443,58 @@ export function StoreSettingsTab({
               </select>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* 1B. Storefront Feature Toggle Switchboard */}
+      <section className="rounded-xl border border-white/10 bg-[#131317] p-5">
+        <div className="mb-4">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-[#F8F7F4]">
+            <SlidersHorizontal className="h-4 w-4 text-[#D4AF37]" />
+            <span>کۆنترۆڵی تایبەتمەندییەکانی ماڵپەڕ</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-[#F8F7F4]/55">
+            هەر تایبەتمەندییەک بتەوێت لە هەر کاتێکدا داگیرسێنە یان بیکوژێنەرەوە — پاشان «پاشەکەوتکردن» دابگرە
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {FEATURE_TOGGLES.map((item) => {
+            const enabled = resolvedFeatures[item.key] !== false;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="switch"
+                aria-checked={enabled}
+                onClick={() => toggleFeature(item.key, !enabled)}
+                className={`flex flex-col items-start justify-between gap-2.5 rounded-xl border p-3.5 text-start transition-colors ${
+                  enabled
+                    ? 'border-[#D4AF37]/45 bg-[#0A0A0B]'
+                    : 'border-white/10 bg-[#0A0A0B]/60 opacity-75 hover:opacity-100'
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#F8F7F4]">{item.label}</span>
+                  <span
+                    dir="ltr"
+                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                      enabled ? 'bg-[#D4AF37]' : 'bg-white/20'
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-3.5 w-3.5 rounded-full bg-[#0A0A0B] transition-transform ${
+                        enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'
+                      }`}
+                    />
+                  </span>
+                </div>
+                <span className="text-[11px] leading-relaxed text-[#F8F7F4]/55">
+                  {item.desc}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
 
