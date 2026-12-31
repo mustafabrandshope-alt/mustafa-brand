@@ -239,6 +239,9 @@ export interface StoreSettingsData {
   maps_url?: string;
   working_hours?: string;
   delivery_fees?: Record<string, number>;
+  delivery_note_ku?: string;
+  delivery_note_ar?: string;
+  delivery_note_en?: string;
   logo_updated_at?: number;
   hero_updated_at?: {
     1?: number;

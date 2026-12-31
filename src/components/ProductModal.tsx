@@ -8,6 +8,7 @@ import {
   XCircle,
   Plus,
   ZoomIn,
+  ZoomOut,
   ChevronLeft,
   ChevronRight,
   Sparkles,
@@ -18,6 +19,7 @@ import {
   Link2,
   Bell,
   Heart,
+  MessageCircle,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -35,7 +37,11 @@ import {
   SupportedLang,
 } from '../lib/format';
 import { formatPerfumeGender, TRANSLATIONS } from '../lib/i18n';
-import { getOutOfStockNotifyUrl, getProductShareUrl } from '../lib/supabase';
+import {
+  getOutOfStockNotifyUrl,
+  getProductInquiryUrl,
+  getProductShareUrl,
+} from '../lib/supabase';
 import { Product, StoreCategory } from '../types/product';
 import { MonogramImage } from './MonogramImage';
 
@@ -77,6 +83,9 @@ export function ProductModal({
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [lightboxZoom, setLightboxZoom] = useState(1);
+  const [lightboxPan, setLightboxPan] = useState({ x: 0, y: 0 });
+  const lightboxDragRef = useRef<{ x: number; y: number; px: number; py: number } | null>(null);
   const [selectedSize, setSelectedSize] = useState<string>('');
   const [selectedColor, setSelectedColor] = useState<string>('');
   const [sizeError, setSizeError] = useState(false);
@@ -105,6 +114,8 @@ export function ProductModal({
   useEffect(() => {
     setDragOffsetX(0);
     setIsLightboxOpen(false);
+    setLightboxZoom(1);
+    setLightboxPan({ x: 0, y: 0 });
     setSizeError(false);
     setLinkCopied(false);
     touchStartRef.current = null;
@@ -1057,6 +1068,21 @@ export function ProductModal({
                       <span>{t.notifyWhatsapp}</span>
                     </a>
                   )}
+
+                  <a
+                    href={getProductInquiryUrl(
+                      product.name,
+                      product.code,
+                      lang,
+                      whatsappNumber
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-full py-1.5 text-xs font-medium text-[#52525B] transition-colors hover:text-[#111111] dark:text-[#A1A1AA] dark:hover:text-white"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 shrink-0" />
+                    <span className="underline underline-offset-4">{t.askWhatsapp}</span>
+                  </a>
                 </div>
               </div>
             </div>
@@ -1136,28 +1162,113 @@ export function ProductModal({
             )}
           </motion.div>
 
-          {/* Lightbox Zoom Overlay */}
+          {/* Full-Screen Zoomable Lightbox Overlay */}
           {isLightboxOpen && activeSrc && (
             <div
-              onClick={() => setIsLightboxOpen(false)}
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/95 p-4"
+              onClick={() => {
+                setIsLightboxOpen(false);
+                setLightboxZoom(1);
+                setLightboxPan({ x: 0, y: 0 });
+              }}
+              className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/95 p-4 select-none"
             >
               <button
                 type="button"
-                onClick={() => setIsLightboxOpen(false)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsLightboxOpen(false);
+                  setLightboxZoom(1);
+                  setLightboxPan({ x: 0, y: 0 });
+                }}
                 aria-label="Close zoom"
-                className="absolute top-5 left-5 flex h-11 w-11 items-center justify-center rounded-full border border-[#27272A] bg-[#141417] text-white hover:border-white"
+                className="fixed top-4 right-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/70 text-white backdrop-blur-sm transition-colors hover:border-white"
               >
                 <X className="h-5 w-5" />
               </button>
-              <img
-                src={activeSrc}
-                alt={product.name}
-                referrerPolicy="no-referrer"
-                decoding="async"
+
+              <div
                 onClick={(e) => e.stopPropagation()}
-                className="max-h-[88vh] max-w-[92vw] rounded-xl object-contain"
-              />
+                onPointerDown={(e) => {
+                  if (lightboxZoom <= 1) return;
+                  lightboxDragRef.current = {
+                    x: e.clientX,
+                    y: e.clientY,
+                    px: lightboxPan.x,
+                    py: lightboxPan.y,
+                  };
+                  (e.currentTarget as HTMLDivElement).setPointerCapture(e.pointerId);
+                }}
+                onPointerMove={(e) => {
+                  if (!lightboxDragRef.current || lightboxZoom <= 1) return;
+                  const dx = e.clientX - lightboxDragRef.current.x;
+                  const dy = e.clientY - lightboxDragRef.current.y;
+                  setLightboxPan({
+                    x: lightboxDragRef.current.px + dx,
+                    y: lightboxDragRef.current.py + dy,
+                  });
+                }}
+                onPointerUp={() => {
+                  lightboxDragRef.current = null;
+                }}
+                onPointerCancel={() => {
+                  lightboxDragRef.current = null;
+                }}
+                className={`flex max-h-[82vh] max-w-[94vw] items-center justify-center overflow-hidden rounded-2xl bg-white/5 ${
+                  lightboxZoom > 1 ? 'cursor-grab active:cursor-grabbing touch-none' : 'cursor-zoom-in'
+                }`}
+              >
+                <img
+                  src={activeSrc}
+                  alt={product.name}
+                  referrerPolicy="no-referrer"
+                  decoding="async"
+                  draggable={false}
+                  onClick={() => {
+                    if (lightboxZoom <= 1) {
+                      setLightboxZoom(2);
+                    } else {
+                      setLightboxZoom(1);
+                      setLightboxPan({ x: 0, y: 0 });
+                    }
+                  }}
+                  style={{
+                    transform: `translate(${lightboxPan.x}px, ${lightboxPan.y}px) scale(${lightboxZoom})`,
+                    transition: lightboxDragRef.current ? 'none' : 'transform 200ms ease-out',
+                  }}
+                  className="max-h-[82vh] max-w-[94vw] rounded-xl bg-white object-contain"
+                />
+              </div>
+
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="fixed bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-white/20 bg-black/75 px-2.5 py-1.5 text-white backdrop-blur-sm"
+              >
+                <button
+                  type="button"
+                  disabled={lightboxZoom <= 1}
+                  onClick={() => {
+                    const next = Math.max(1, Number((lightboxZoom - 0.5).toFixed(2)));
+                    setLightboxZoom(next);
+                    if (next === 1) setLightboxPan({ x: 0, y: 0 });
+                  }}
+                  aria-label="Zoom out"
+                  className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-35"
+                >
+                  <ZoomOut className="h-4 w-4" />
+                </button>
+                <span dir="ltr" className="font-tabular min-w-[44px] text-center text-xs font-semibold">
+                  {Math.round(lightboxZoom * 100)}%
+                </span>
+                <button
+                  type="button"
+                  disabled={lightboxZoom >= 3}
+                  onClick={() => setLightboxZoom((z) => Math.min(3, Number((z + 0.5).toFixed(2))))}
+                  aria-label="Zoom in"
+                  className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-white/15 disabled:opacity-35"
+                >
+                  <ZoomIn className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           )}
         </motion.div>

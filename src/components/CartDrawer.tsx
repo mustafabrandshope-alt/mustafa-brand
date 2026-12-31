@@ -37,6 +37,7 @@ interface CartDrawerProps {
   lang: SupportedLang;
   items: CartItem[];
   deliveryFees?: Record<string, number>;
+  deliveryNote?: string;
   whatsappNumber?: string;
   onClose: () => void;
   onUpdateQty: (
@@ -55,11 +56,40 @@ interface CartDrawerProps {
 
 type CartStep = 'bag' | 'checkout' | 'confirmed';
 
+const CUSTOMER_INFO_STORAGE_KEY = 'mustafa_brand_customer_info_v1';
+
+function loadSavedCustomerInfo(): {
+  name: string;
+  phone: string;
+  city: string;
+  address: string;
+} {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_INFO_STORAGE_KEY);
+    if (!raw) return { name: '', phone: '', city: '', address: '' };
+    const parsed = JSON.parse(raw) as Partial<{
+      name: string;
+      phone: string;
+      city: string;
+      address: string;
+    }>;
+    return {
+      name: typeof parsed.name === 'string' ? parsed.name : '',
+      phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      city: typeof parsed.city === 'string' ? parsed.city : '',
+      address: typeof parsed.address === 'string' ? parsed.address : '',
+    };
+  } catch {
+    return { name: '', phone: '', city: '', address: '' };
+  }
+}
+
 export function CartDrawer({
   isOpen,
   lang,
   items,
   deliveryFees,
+  deliveryNote,
   whatsappNumber,
   onClose,
   onUpdateQty,
@@ -70,10 +100,10 @@ export function CartDrawer({
   const isRtl = t.dir === 'rtl';
 
   const [step, setStep] = useState<CartStep>('bag');
-  const [customerName, setCustomerName] = useState('');
-  const [phone, setPhone] = useState('');
-  const [selectedCity, setSelectedCity] = useState('');
-  const [address, setAddress] = useState('');
+  const [customerName, setCustomerName] = useState(() => loadSavedCustomerInfo().name);
+  const [phone, setPhone] = useState(() => loadSavedCustomerInfo().phone);
+  const [selectedCity, setSelectedCity] = useState(() => loadSavedCustomerInfo().city);
+  const [address, setAddress] = useState(() => loadSavedCustomerInfo().address);
   const [notes, setNotes] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -95,6 +125,22 @@ export function CartDrawer({
       setStep('bag');
     }
   }, [step, items.length]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        CUSTOMER_INFO_STORAGE_KEY,
+        JSON.stringify({
+          name: customerName,
+          phone,
+          city: selectedCity,
+          address,
+        })
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [customerName, phone, selectedCity, address]);
 
   const totalCount = items.reduce((acc, i) => acc + i.quantity, 0);
 
@@ -643,32 +689,49 @@ export function CartDrawer({
                     </div>
 
                     <div>
-                      <label
-                        htmlFor="checkout-city"
-                        className="mb-1.5 block text-[11px] font-semibold text-zinc-600 dark:text-zinc-400"
-                      >
-                        {t.cityLabel}
+                      <label className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
+                        <MapPin className="h-3.5 w-3.5 text-zinc-400" />
+                        <span>{t.cityLabel}</span>
                       </label>
-                      <div className="relative">
-                        <MapPin
-                          className={`pointer-events-none absolute top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400 ${
-                            isRtl ? 'right-3.5' : 'left-3.5'
-                          }`}
-                        />
-                        <select
-                          id="checkout-city"
-                          value={selectedCity}
-                          onChange={(e) => setSelectedCity(e.target.value)}
-                          className={`${inputBaseClass} ${isRtl ? 'pr-10 pl-3.5' : 'pl-10 pr-3.5'}`}
-                        >
-                          <option value="">{t.chooseCity}</option>
-                          {CITY_DELIVERY_OPTIONS.map((city) => (
-                            <option key={city.name} value={city.name}>
-                              {getCityDisplayName(city)} — {formatIQD(resolveCityFee(city), lang)}
-                            </option>
-                          ))}
-                        </select>
+                      <div className="flex flex-wrap gap-1.5">
+                        {CITY_DELIVERY_OPTIONS.map((city) => {
+                          const isSelected = selectedCity === city.name;
+                          const fee = resolveCityFee(city);
+                          return (
+                            <button
+                              key={city.name}
+                              type="button"
+                              onClick={() => {
+                                setSelectedCity(city.name);
+                                if (formError === t.errCity) setFormError(null);
+                              }}
+                              className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-all active:scale-[0.98] ${
+                                isSelected
+                                  ? 'border-[#111111] bg-[#111111] text-white shadow-xs dark:border-white dark:bg-white dark:text-[#09090B]'
+                                  : 'border-zinc-200/90 bg-[#F6F6F7] text-[#111111] hover:border-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-zinc-200 dark:hover:border-white'
+                              }`}
+                            >
+                              <span>{getCityDisplayName(city)}</span>
+                              <span
+                                dir="ltr"
+                                className={`font-tabular text-[10px] ${
+                                  isSelected
+                                    ? 'text-white/80 dark:text-[#09090B]/70'
+                                    : 'text-zinc-500 dark:text-zinc-400'
+                                }`}
+                              >
+                                {formatIQD(fee, lang)}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
+                      {deliveryNote?.trim() && (
+                        <p className="mt-2 flex items-start gap-1.5 text-[11px] leading-relaxed text-zinc-500 dark:text-zinc-400">
+                          <Truck className="mt-0.5 h-3 w-3 shrink-0 text-zinc-400" />
+                          <span>{deliveryNote}</span>
+                        </p>
+                      )}
                     </div>
 
                     <div>

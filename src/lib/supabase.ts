@@ -98,6 +98,21 @@ export function getOutOfStockNotifyUrl(
   return `${buildWhatsAppUrl(whatsappNumber)}?text=${encodeURIComponent(text)}`;
 }
 
+export function getProductInquiryUrl(
+  productName: string,
+  productCode: string,
+  lang: 'ku' | 'ar' | 'en' = 'ku',
+  whatsappNumber?: string
+): string {
+  const text =
+    lang === 'en'
+      ? `Hello Mustafa Brand, I have a question about: ${productName} (${productCode})`
+      : lang === 'ar'
+      ? `مرحباً Mustafa Brand، لدي استفسار حول المنتج: ${productName} (${productCode})`
+      : `سڵاو Mustafa Brand، پرسیارێکم هەیە لەسەر کاڵای: ${productName} (${productCode})`;
+  return `${buildWhatsAppUrl(whatsappNumber)}?text=${encodeURIComponent(text)}`;
+}
+
 export const supabase = createClient(SUPABASE_BASE_URL, STORE_CONFIG.SUPABASE_ANON_KEY, {
   auth: {
     persistSession: true,

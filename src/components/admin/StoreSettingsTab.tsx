@@ -923,6 +923,65 @@ export function StoreSettingsTab({
             })}
           </div>
         </div>
+
+        {/* Editable Delivery Schedule & Payment Notice (KU / AR / EN) */}
+        <div className="rounded-xl border border-white/10 bg-[#131317] p-5 lg:col-span-12">
+          <h3 className="flex items-center gap-2 text-sm font-bold text-[#F8F7F4]">
+            <Truck className="h-4 w-4 text-[#D4AF37]" />
+            <span>دەقی زانیاریی گەیاندن و پارەدان (کوردی / عەرەبی / ئینگلیزی)</span>
+          </h3>
+          <p className="mt-1 text-xs text-[#F8F7F4]/55">
+            ئەم دەقە لە مۆداڵی زانیاریی گەیاندن (لە خوارەوەی ماڵپەڕ) و لەناو سەبەتەی کڕیندا نیشان دەدرێت.
+          </p>
+
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80">
+                کوردی (KU)
+              </label>
+              <textarea
+                rows={4}
+                value={settings.delivery_note_ku ?? ''}
+                onChange={(e) =>
+                  onChange({ ...settings, delivery_note_ku: e.target.value })
+                }
+                placeholder="ناردنی داواکارییەکان هەموو ڕۆژانی پێنجشەممە..."
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-xs leading-relaxed text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80">
+                العربية (AR)
+              </label>
+              <textarea
+                rows={4}
+                value={settings.delivery_note_ar ?? ''}
+                onChange={(e) =>
+                  onChange({ ...settings, delivery_note_ar: e.target.value })
+                }
+                placeholder="يتم إرسال الطلبات كل يوم خميس..."
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-xs leading-relaxed text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-medium text-[#F8F7F4]/80">
+                English (EN)
+              </label>
+              <textarea
+                rows={4}
+                dir="ltr"
+                value={settings.delivery_note_en ?? ''}
+                onChange={(e) =>
+                  onChange({ ...settings, delivery_note_en: e.target.value })
+                }
+                placeholder="Orders are dispatched every Thursday..."
+                className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2.5 text-left text-xs leading-relaxed text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+              />
+            </div>
+          </div>
+        </div>
       </section>
     </div>
   );

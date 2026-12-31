@@ -50,6 +50,12 @@ export const DEFAULT_STORE_SETTINGS: Required<
   maps_url: STORE_CONFIG.FOOTER_MAPS_URL,
   working_hours: STORE_CONFIG.WORKING_HOURS_KU,
   delivery_fees: buildDefaultDeliveryFees(),
+  delivery_note_ku:
+    'ناردنی داواکارییەکان هەموو ڕۆژانی پێنجشەممە ئەنجام دەدرێت؛ زۆربەی شارەکان ڕۆژی شەممە دەگاتە دەستتان، و بۆ ناوچە دوورەکان ڕۆژی یەکشەممە یان دووشەممە. پارەدان لە کاتی وەرگرتن یان لە ڕێگەی FIB.',
+  delivery_note_ar:
+    'يتم إرسال الطلبات كل يوم خميس؛ تصل إلى أغلب المناطق يوم السبت، وللمناطق البعيدة يوم الأحد أو الاثنين. الدفع عند الاستلام أو عبر FIB.',
+  delivery_note_en:
+    'Orders are dispatched every Thursday; arriving in most areas on Saturday, or Sunday/Monday for farther locations. Payment via Cash on Delivery or FIB.',
 };
 
 function sanitizeCategoriesList(raw?: StoreCategory[] | null): StoreCategory[] {

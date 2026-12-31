@@ -93,6 +93,10 @@ export interface StorefrontCopy {
   selectColor: string;
   addToCart: string;
   notifyWhatsapp: string;
+  askWhatsapp: string;
+  recentlyViewedTitle: string;
+  deliveryInfoBtn: string;
+  deliveryInfoModalTitle: string;
   copyLink: string;
   linkCopied: string;
   priceLabel: string;
@@ -253,6 +257,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     selectColor: 'ڕەنگ هەڵبژێرە',
     addToCart: 'زیادکردن بۆ سەبەتە',
     notifyWhatsapp: 'ئاگادارکردنەوە لە واتساپ',
+    askWhatsapp: 'پرسیارت لەسەر ئەم کاڵایە هەیە؟',
+    recentlyViewedTitle: 'دوایین سەیرکراوەکانت',
+    deliveryInfoBtn: 'زانیاریی گەیاندن و پارەدان',
+    deliveryInfoModalTitle: 'زانیاریی گەیاندن و پارەدان',
     copyLink: 'کۆپیکردنی لینک',
     linkCopied: 'لینک کۆپی کرا',
     priceLabel: 'نرخ',
@@ -423,6 +431,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     selectColor: 'اختر اللون',
     addToCart: 'إضافة إلى السلة',
     notifyWhatsapp: 'إبلاغي عبر واتساب',
+    askWhatsapp: 'لديك استفسار؟ تواصل عبر واتساب',
+    recentlyViewedTitle: 'شاهدتها مؤخراً',
+    deliveryInfoBtn: 'معلومات التوصيل والدفع',
+    deliveryInfoModalTitle: 'معلومات التوصيل والدفع',
     copyLink: 'نسخ الرابط',
     linkCopied: 'تم نسخ الرابط',
     priceLabel: 'السعر',
@@ -593,6 +605,10 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     selectColor: 'Select Color',
     addToCart: 'Add to Bag',
     notifyWhatsapp: 'Notify via WhatsApp',
+    askWhatsapp: 'Ask about this item on WhatsApp',
+    recentlyViewedTitle: 'Recently Viewed',
+    deliveryInfoBtn: 'Delivery & Payment Info',
+    deliveryInfoModalTitle: 'Delivery & Payment Info',
     copyLink: 'Copy Link',
     linkCopied: 'Link Copied',
     priceLabel: 'Price',

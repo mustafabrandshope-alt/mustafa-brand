@@ -12,6 +12,8 @@ import {
   SlidersHorizontal,
   Tag,
   X,
+  Info,
+  Truck,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -68,6 +70,7 @@ import { InstagramButton, InstagramIcon } from '../components/SocialLinks';
 import { SeasonalParticles } from '../components/SeasonalParticles';
 import { StorefrontHeader } from '../components/StorefrontHeader';
 import { MobileBottomBar } from '../components/MobileBottomBar';
+import { MonogramImage } from '../components/MonogramImage';
 
 interface StorefrontPageProps {
   onNavigateAdmin: () => void;
@@ -78,6 +81,7 @@ type SortOption = 'newest' | 'discounts' | 'price_asc' | 'price_desc';
 
 const CART_STORAGE_KEY = 'mustafa_brand_cart_v1';
 const WISHLIST_STORAGE_KEY = 'mustafa_brand_wishlist_v1';
+const RECENTLY_VIEWED_STORAGE_KEY = 'mustafa_brand_recently_viewed_v1';
 const DEFAULT_SHOE_SIZES = ['38', '39', '40', '41', '42', '43', '44', '45', '46'];
 
 export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
@@ -190,6 +194,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+  const [isDeliveryInfoOpen, setIsDeliveryInfoOpen] = useState(false);
   const [isMobileSettingsOpen, setIsMobileSettingsOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
@@ -229,6 +234,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     }
   });
 
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(RECENTLY_VIEWED_STORAGE_KEY);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string').slice(0, 6)
+        : [];
+    } catch {
+      return [];
+    }
+  });
+
   useEffect(() => {
     try {
       localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -244,6 +261,25 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       // Ignore storage errors
     }
   }, [wishlistIds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        RECENTLY_VIEWED_STORAGE_KEY,
+        JSON.stringify(recentlyViewedIds.slice(0, 6))
+      );
+    } catch {
+      // Ignore storage errors
+    }
+  }, [recentlyViewedIds]);
+
+  useEffect(() => {
+    const prodId = selectedProduct?.id;
+    if (!prodId) return;
+    setRecentlyViewedIds((prev) =>
+      [prodId, ...prev.filter((id) => id !== prodId)].slice(0, 6)
+    );
+  }, [selectedProduct?.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -746,6 +782,45 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   }, [products, wishlistIds]);
 
   const wishlistSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
+
+  const recentlyViewedProducts = useMemo(() => {
+    if (recentlyViewedIds.length === 0 || products.length === 0) return [];
+    const byId = new Map<string, Product>();
+    products.forEach((p) => {
+      if (p.is_active !== false) byId.set(p.id, p);
+    });
+    return recentlyViewedIds
+      .map((id) => byId.get(id))
+      .filter((p): p is Product => Boolean(p))
+      .slice(0, 6);
+  }, [products, recentlyViewedIds]);
+
+  const liveDeliveryNote = useMemo(() => {
+    if (lang === 'en') {
+      return (
+        storeSettings.delivery_note_en?.trim() ||
+        DEFAULT_STORE_SETTINGS.delivery_note_en ||
+        ''
+      );
+    }
+    if (lang === 'ar') {
+      return (
+        storeSettings.delivery_note_ar?.trim() ||
+        DEFAULT_STORE_SETTINGS.delivery_note_ar ||
+        ''
+      );
+    }
+    return (
+      storeSettings.delivery_note_ku?.trim() ||
+      DEFAULT_STORE_SETTINGS.delivery_note_ku ||
+      ''
+    );
+  }, [
+    lang,
+    storeSettings.delivery_note_ku,
+    storeSettings.delivery_note_ar,
+    storeSettings.delivery_note_en,
+  ]);
 
   const toggleWishlist = useCallback((productId: string) => {
     setWishlistIds((prev) =>
@@ -1728,6 +1803,58 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
           </div>
         </section>
 
+        {/* Compact Recently Viewed Strip (ONLY when 2+ products have been viewed) */}
+        {recentlyViewedProducts.length >= 2 && (
+          <section
+            aria-label={t.recentlyViewedTitle}
+            className="border-t border-[#E4E4E7] py-6 dark:border-[#27272A]"
+          >
+            <div className="mb-3 flex items-center gap-3">
+              <h2 className="font-luxury text-sm font-bold tracking-tight text-[#111111] dark:text-white whitespace-nowrap sm:text-base">
+                {t.recentlyViewedTitle}
+              </h2>
+              <span className="h-px flex-1 bg-[#E4E4E7] dark:bg-[#27272A]" />
+            </div>
+
+            <div className="flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {recentlyViewedProducts.map((item) => (
+                <button
+                  key={`rv-${item.id}`}
+                  type="button"
+                  onClick={() => openProductModal(item)}
+                  className="group flex w-28 shrink-0 flex-col overflow-hidden rounded-2xl border border-[#E4E4E7] bg-white p-1.5 text-left transition-all hover:border-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:hover:border-white sm:w-32"
+                >
+                  <div className="aspect-square w-full overflow-hidden rounded-xl bg-white p-1 dark:bg-[#F4F4F5]">
+                    <MonogramImage
+                      key={`rv-img-${item.id}-${item.image_url ?? ''}`}
+                      imgKey={`rv-img-${item.id}-${item.image_url ?? ''}`}
+                      src={item.image_url}
+                      alt={item.name}
+                      brand={item.brand}
+                      category={item.category}
+                      lang={lang}
+                      fit="contain"
+                      className="h-full w-full"
+                      imgClassName="mix-blend-multiply transition-transform duration-200 group-hover:scale-105"
+                    />
+                  </div>
+                  <p
+                    dir="ltr"
+                    className="mt-1.5 truncate px-0.5 font-latin text-[11px] font-medium text-[#111111] text-left dark:text-white"
+                  >
+                    {item.name}
+                  </p>
+                  <span
+                    dir="ltr"
+                    className="px-0.5 font-tabular text-[11px] font-bold text-[#52525B] text-left dark:text-[#A1A1AA]"
+                  >
+                    {formatIQD(getEffectivePrice(item), lang)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
 
       {/* Ultra-Slim Theme-Matched Footer */}
@@ -1776,6 +1903,15 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               <span>{t.whatsappContact}</span>
             </a>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setIsDeliveryInfoOpen(true)}
+            className="mt-2.5 inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white"
+          >
+            <Info className="h-3.5 w-3.5 shrink-0" />
+            <span>{t.deliveryInfoBtn}</span>
+          </button>
 
           <span
             dir="ltr"
@@ -2379,12 +2515,72 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         onAddToCart={handleAddToCart}
       />
 
+      {/* Delivery & Payment Info Modal */}
+      <AnimatePresence>
+        {isDeliveryInfoOpen && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setIsDeliveryInfoOpen(false)}
+              className="fixed inset-0 z-50 bg-black/55 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              role="dialog"
+              aria-modal="true"
+              aria-label={t.deliveryInfoModalTitle}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 pointer-events-none"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="pointer-events-auto w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-5 text-[#111111] shadow-2xl dark:border-zinc-800 dark:bg-[#141417] dark:text-white"
+              >
+                <div className="flex items-center justify-between gap-3 border-b border-zinc-200/80 pb-3 dark:border-zinc-800">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F4F5] dark:bg-[#1C1C21]">
+                      <Truck className="h-4 w-4 text-[#111111] dark:text-white" />
+                    </div>
+                    <h3 className="text-sm font-bold">{t.deliveryInfoModalTitle}</h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsDeliveryInfoOpen(false)}
+                    aria-label="Close"
+                    className="flex h-8 w-8 items-center justify-center rounded-full border border-zinc-200 text-zinc-500 hover:border-[#111111] hover:text-[#111111] dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-white dark:hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <p className="mt-4 text-sm leading-relaxed text-[#3F3F46] dark:text-[#D4D4D8]">
+                  {liveDeliveryNote}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={() => setIsDeliveryInfoOpen(false)}
+                  className="mt-5 flex min-h-[42px] w-full items-center justify-center rounded-full bg-[#111111] px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 dark:bg-white dark:text-[#09090B] dark:hover:bg-zinc-200"
+                >
+                  {lang === 'en' ? 'Got it' : lang === 'ar' ? 'حسناً' : 'تێگەیشتم'}
+                </button>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+
       {/* Slide-Over Cart Drawer */}
       <CartDrawer
         isOpen={isCartOpen}
         lang={lang}
         items={cart}
         deliveryFees={storeSettings.delivery_fees}
+        deliveryNote={liveDeliveryNote}
         whatsappNumber={storeSettings.whatsapp_number}
         onClose={() => setIsCartOpen(false)}
         onUpdateQty={handleUpdateCartQty}
