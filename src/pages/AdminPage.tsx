@@ -40,6 +40,7 @@ import {
   getDiscountPercent,
   getExpiryStatus,
   hasActiveDiscount,
+  isFreeSizeProduct,
   normalizeCategory,
   parseSizesList,
 } from '../lib/format';
@@ -1089,6 +1090,7 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
       if (quickFilter === 'missing_sizes') {
         const cat = normalizeCategory(p.category);
         if (cat !== 'shoes' && cat !== 'clothes') return false;
+        if (isFreeSizeProduct(p)) return false;
         if (parseSizesList(p.specs).length > 0) return false;
       }
       if (quickFilter === 'hidden' && p.is_active !== false) {
@@ -1776,6 +1778,34 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                 )}
                               </div>
 
+                              {(() => {
+                                const cat = normalizeCategory(product.category);
+                                if (cat !== 'clothes' && cat !== 'shoes') return null;
+                                if (isFreeSizeProduct(product)) {
+                                  return (
+                                    <div className="mt-1">
+                                      <span className="inline-flex rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                        Free Size
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                const activeSizes = parseSizesList(product.specs);
+                                if (activeSizes.length === 0) return null;
+                                return (
+                                  <div className="mt-1 flex flex-wrap gap-1" dir="ltr">
+                                    {activeSizes.map((sz) => (
+                                      <span
+                                        key={`m-sz-${product.id}-${sz}`}
+                                        className="rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-tabular text-[10px] font-medium text-[#F8F7F4]/80"
+                                      >
+                                        {sz}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
+
                               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                                 <div>
                                   {discounted ? (
@@ -2024,6 +2054,33 @@ export function AdminPage({ onNavigateStorefront }: AdminPageProps) {
                                   </span>
                                 )}
                               </div>
+                              {(() => {
+                                const cat = normalizeCategory(product.category);
+                                if (cat !== 'clothes' && cat !== 'shoes') return null;
+                                if (isFreeSizeProduct(product)) {
+                                  return (
+                                    <div className="mt-1">
+                                      <span className="inline-flex rounded border border-sky-500/30 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                                        Free Size
+                                      </span>
+                                    </div>
+                                  );
+                                }
+                                const activeSizes = parseSizesList(product.specs);
+                                if (activeSizes.length === 0) return null;
+                                return (
+                                  <div className="mt-1 flex flex-wrap gap-1" dir="ltr">
+                                    {activeSizes.map((sz) => (
+                                      <span
+                                        key={`d-sz-${product.id}-${sz}`}
+                                        className="rounded border border-white/15 bg-white/[0.06] px-1.5 py-0.5 font-tabular text-[10px] font-medium text-[#F8F7F4]/80"
+                                      >
+                                        {sz}
+                                      </span>
+                                    ))}
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             <td className="px-4 py-3 text-xs text-[#F8F7F4]/80 whitespace-nowrap">

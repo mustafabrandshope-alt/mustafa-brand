@@ -1,6 +1,7 @@
 import {
   CATEGORIES,
   CategoryKey,
+  FitScale,
   Product,
   ProductColorVariant,
   ProductSpecs,
@@ -105,6 +106,30 @@ export function getProductSubType(product: Pick<Product, 'category' | 'specs'>):
     return (product.specs?.cosmetic_type || product.specs?.sub_type || '').trim();
   }
   return (product.specs?.sub_type || '').trim();
+}
+
+export function normalizeFitScale(raw?: string | null): FitScale {
+  const val = (raw || '').trim().toLowerCase();
+  if (val === 'large_cut' || val === 'large' || val === 'wide' || val === 'extra_wide') {
+    return 'large_cut';
+  }
+  if (val === 'small_cut' || val === 'small' || val === 'narrow' || val === 'slim') {
+    return 'small_cut';
+  }
+  return 'standard';
+}
+
+export function isFreeSizeProduct(
+  product?: Pick<Product, 'category' | 'specs'> | null
+): boolean {
+  if (!product) return false;
+  const cat = normalizeCategory(product.category);
+  if (cat !== 'clothes' && cat !== 'shoes') return false;
+  if (product.specs?.no_size === true) return true;
+  const sizes = parseSizesList(product.specs);
+  if (sizes.length > 0) return false;
+  const st = (product.specs?.sub_type || '').trim();
+  return st === 'کڵاو' || st === 'گۆڕەوی';
 }
 
 export function getStockBadge(

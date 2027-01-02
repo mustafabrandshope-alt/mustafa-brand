@@ -32,6 +32,7 @@ import {
   isBagCategory,
   matchesProductSearch,
   normalizeCategory,
+  normalizeFitScale,
   normalizePerfumeVolume,
   parseSizesList,
   sortPerfumeVolumes,
@@ -183,6 +184,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [selectedShoeSize, setSelectedShoeSize] = useState<string>('all');
+  const [shoeWideOnly, setShoeWideOnly] = useState(false);
+  const [selectedClothesSize, setSelectedClothesSize] = useState<string>('all');
   const [selectedPerfumeGender, setSelectedPerfumeGender] = useState<string>('all');
   const [selectedPerfumeVolume, setSelectedPerfumeVolume] = useState<string>('all');
   const [selectedSubType, setSelectedSubType] = useState<string>('all');
@@ -439,8 +442,12 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     activeTab === 'clothes' || isAccessoriesCategory(activeTab) || isBagTab;
 
   useEffect(() => {
-    if (activeTab !== 'shoes' && selectedShoeSize !== 'all') {
-      setSelectedShoeSize('all');
+    if (activeTab !== 'shoes') {
+      if (selectedShoeSize !== 'all') setSelectedShoeSize('all');
+      if (shoeWideOnly) setShoeWideOnly(false);
+    }
+    if (activeTab !== 'clothes' && selectedClothesSize !== 'all') {
+      setSelectedClothesSize('all');
     }
     if (activeTab !== 'perfume') {
       if (selectedPerfumeGender !== 'all') setSelectedPerfumeGender('all');
@@ -461,6 +468,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     isClothesOrAccessoriesTab,
     isBagTab,
     selectedShoeSize,
+    shoeWideOnly,
+    selectedClothesSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
@@ -477,6 +486,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     activeTab,
     selectedBrand,
     selectedShoeSize,
+    shoeWideOnly,
+    selectedClothesSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
@@ -549,6 +560,28 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     });
     if (collected.length === 0) return DEFAULT_SHOE_SIZES;
     return sortSizesList(collected, 'shoes');
+  }, [products]);
+
+  const hasExtraWideShoes = useMemo(
+    () =>
+      products.some(
+        (p) =>
+          p.is_active !== false &&
+          normalizeCategory(p.category) === 'shoes' &&
+          normalizeFitScale(p.specs?.fit_scale) === 'large_cut'
+      ),
+    [products]
+  );
+
+  const dynamicClothesSizes = useMemo(() => {
+    const collected: string[] = [];
+    products.forEach((p) => {
+      if (p.is_active === false) return;
+      if (normalizeCategory(p.category) !== 'clothes') return;
+      parseSizesList(p.specs).forEach((sz) => collected.push(sz));
+    });
+    if (collected.length === 0) return [];
+    return sortSizesList(collected, 'clothes');
   }, [products]);
 
   const perfumeFiltersMeta = useMemo(() => {
@@ -690,6 +723,18 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         }
       }
 
+      if (activeTab === 'shoes' && shoeWideOnly) {
+        if (normalizeFitScale(p.specs?.fit_scale) !== 'large_cut') return false;
+      }
+
+      if (activeTab === 'clothes' && selectedClothesSize !== 'all') {
+        const sizesArray = parseSizesList(p.specs);
+        const targetNorm = selectedClothesSize.trim().toLowerCase();
+        if (!sizesArray.some((sz) => sz.trim().toLowerCase() === targetNorm)) {
+          return false;
+        }
+      }
+
       if (activeTab === 'perfume') {
         if (selectedPerfumeGender !== 'all') {
           const g = normalizePerfumeGender(p.specs?.gender);
@@ -752,6 +797,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     isBagTab,
     selectedBrand,
     selectedShoeSize,
+    shoeWideOnly,
+    selectedClothesSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
@@ -795,6 +842,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     if (sortBy !== 'newest') count += 1;
     if (inStockOnly) count += 1;
     if (activeTab === 'shoes' && selectedShoeSize !== 'all') count += 1;
+    if (activeTab === 'shoes' && shoeWideOnly) count += 1;
+    if (activeTab === 'clothes' && selectedClothesSize !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeGender !== 'all') count += 1;
     if (activeTab === 'perfume' && selectedPerfumeVolume !== 'all') count += 1;
     if (isClothesOrAccessoriesTab && selectedSubType !== 'all') count += 1;
@@ -811,6 +860,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     isClothesOrAccessoriesTab,
     isBagTab,
     selectedShoeSize,
+    shoeWideOnly,
+    selectedClothesSize,
     selectedPerfumeGender,
     selectedPerfumeVolume,
     selectedSubType,
@@ -1057,6 +1108,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setActiveTab('all');
     setSelectedBrand('all');
     setSelectedShoeSize('all');
+    setShoeWideOnly(false);
+    setSelectedClothesSize('all');
     setSelectedPerfumeGender('all');
     setSelectedPerfumeVolume('all');
     setSelectedSubType('all');
@@ -1116,6 +1169,27 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
     setCartInitialStep('bag');
     setIsCartOpen(true);
   }, []);
+  const handleBrowseSize = useCallback(
+    (size: string, category: 'clothes' | 'shoes') => {
+      setSelectedProduct(null);
+      setPreselectedColor(undefined);
+      setActiveTab(category);
+      setSelectedBrand('all');
+      setSelectedSubType('all');
+      setSelectedPriceRange('all');
+      setSearchQuery('');
+      if (category === 'clothes') {
+        setSelectedClothesSize(size);
+      } else {
+        setSelectedShoeSize(size);
+        setShoeWideOnly(false);
+      }
+      window.setTimeout(() => {
+        scrollToSection('catalog');
+      }, 60);
+    },
+    [scrollToSection]
+  );
   const handleOpenMobileSettings = useCallback(() => setIsMobileSettingsOpen(true), []);
   const handleScrollHome = useCallback(() => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1804,6 +1878,93 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               </div>
             )}
 
+          {/* Dynamic Clothing Size Filter Pills right below Sub-Type bar */}
+          {activeTab === 'clothes' && dynamicClothesSizes.length > 0 && (
+            <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-[#71717A] dark:text-[#A1A1AA]">
+                {t.clothesSizeLabel}:
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedClothesSize('all')}
+                className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  selectedClothesSize === 'all'
+                    ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                    : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                }`}
+              >
+                {t.allSizes}
+              </button>
+              {dynamicClothesSizes.map((sz) => {
+                const isActive = selectedClothesSize === sz;
+                return (
+                  <button
+                    key={`inline-clothes-sz-${sz}`}
+                    type="button"
+                    dir="ltr"
+                    onClick={() => setSelectedClothesSize(isActive ? 'all' : sz)}
+                    className={`min-h-[32px] min-w-[38px] shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                      isActive
+                        ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                        : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                    }`}
+                  >
+                    {sz}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Optional Inline Shoe Size + Extra Wide Filter Pills when shoes has Extra Wide items */}
+          {activeTab === 'shoes' && hasExtraWideShoes && (
+            <div className="mt-3 flex items-center gap-1.5 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedShoeSize('all');
+                  setShoeWideOnly(false);
+                }}
+                className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  selectedShoeSize === 'all' && !shoeWideOnly
+                    ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                    : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                }`}
+              >
+                {t.allSizes}
+              </button>
+              <button
+                type="button"
+                onClick={() => setShoeWideOnly((prev) => !prev)}
+                className={`min-h-[32px] shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                  shoeWideOnly
+                    ? 'border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-[#09090B]'
+                    : 'border-amber-500/45 bg-amber-50 text-amber-900 hover:border-amber-600 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:border-amber-300'
+                }`}
+              >
+                {t.extraWideFilterLabel}
+              </button>
+              {dynamicShoeSizes.map((size) => {
+                const isActive = selectedShoeSize === size;
+                return (
+                  <button
+                    key={`inline-shoe-sz-${size}`}
+                    type="button"
+                    dir="ltr"
+                    onClick={() => setSelectedShoeSize(isActive ? 'all' : size)}
+                    className={`min-h-[32px] min-w-[38px] shrink-0 whitespace-nowrap rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                      isActive
+                        ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                        : 'border-[#E4E4E7] bg-white text-[#52525B] hover:border-[#111111] hover:text-[#111111] dark:border-[#27272A] dark:bg-[#141417] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white'
+                    }`}
+                  >
+                    {size}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {/* 4-Column Desktop / 2-Column Mobile Grid */}
           <div className="mt-5">
             {loading ? (
@@ -2296,15 +2457,31 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                     <div className="flex flex-wrap gap-2">
                       <button
                         type="button"
-                        onClick={() => setSelectedShoeSize('all')}
+                        onClick={() => {
+                          setSelectedShoeSize('all');
+                          setShoeWideOnly(false);
+                        }}
                         className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
-                          selectedShoeSize === 'all'
+                          selectedShoeSize === 'all' && !shoeWideOnly
                             ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
                             : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
                         }`}
                       >
                         {t.allSizes}
                       </button>
+                      {hasExtraWideShoes && (
+                        <button
+                          type="button"
+                          onClick={() => setShoeWideOnly((prev) => !prev)}
+                          className={`min-h-[34px] rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
+                            shoeWideOnly
+                              ? 'border-amber-600 bg-amber-600 text-white dark:border-amber-400 dark:bg-amber-400 dark:text-[#09090B]'
+                              : 'border-amber-500/45 bg-amber-50 text-amber-900 hover:border-amber-600 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200 dark:hover:border-amber-300'
+                          }`}
+                        >
+                          {t.extraWideFilterLabel}
+                        </button>
+                      )}
                       {dynamicShoeSizes.map((size) => (
                         <button
                           key={`drawer-sz-${size}`}
@@ -2317,6 +2494,43 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
                           }`}
                         >
                           {size}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Clothes Size Pills (when Clothes is selected in Filter Drawer) */}
+                {activeTab === 'clothes' && dynamicClothesSizes.length > 0 && (
+                  <div className="border-t border-[#E4E4E7] pt-4 dark:border-[#27272A]">
+                    <p className="mb-2.5 text-xs font-semibold text-[#71717A] dark:text-[#A1A1AA]">
+                      {t.clothesSizeLabel}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedClothesSize('all')}
+                        className={`min-h-[34px] rounded-full border px-3.5 py-1 text-xs font-semibold transition-colors ${
+                          selectedClothesSize === 'all'
+                            ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                            : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        {t.allSizes}
+                      </button>
+                      {dynamicClothesSizes.map((sz) => (
+                        <button
+                          key={`drawer-clothes-sz-${sz}`}
+                          type="button"
+                          dir="ltr"
+                          onClick={() => setSelectedClothesSize(selectedClothesSize === sz ? 'all' : sz)}
+                          className={`min-h-[34px] min-w-[38px] rounded-full border px-3 py-1 font-tabular text-xs font-semibold transition-colors ${
+                            selectedClothesSize === sz
+                              ? 'border-[#111111] bg-[#111111] text-white dark:border-white dark:bg-white dark:text-[#09090B]'
+                              : 'border-[#E4E4E7] bg-[#EFEFF1] text-[#52525B] dark:border-[#27272A] dark:bg-[#09090B] dark:text-[#A1A1AA]'
+                          }`}
+                        >
+                          {sz}
                         </button>
                       ))}
                     </div>
@@ -2759,7 +2973,11 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         lang={lang}
         whatsappNumber={storeSettings.whatsapp_number}
         preselectedSize={
-          activeTab === 'shoes' && selectedShoeSize !== 'all' ? selectedShoeSize : undefined
+          activeTab === 'shoes' && selectedShoeSize !== 'all'
+            ? selectedShoeSize
+            : activeTab === 'clothes' && selectedClothesSize !== 'all'
+            ? selectedClothesSize
+            : undefined
         }
         preselectedColor={preselectedColor}
         isWishlisted={selectedProduct ? wishlistSet.has(selectedProduct.id) : false}
@@ -2782,6 +3000,7 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
         onSelectProduct={(p) => openProductModal(p)}
         onAddToCart={handleAddToCart}
         onBuyNow={handleBuyNow}
+        onBrowseSize={handleBrowseSize}
       />
 
       {/* Interactive Help Me Choose Modal */}

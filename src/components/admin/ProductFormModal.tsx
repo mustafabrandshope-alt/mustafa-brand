@@ -5,6 +5,7 @@ import {
   isAccessoriesCategory,
   isBagCategory,
   normalizeCategory,
+  normalizeFitScale,
   normalizePerfumeVolume,
   parseColorVariants,
   parseSizesList,
@@ -20,6 +21,7 @@ import {
   CLOTHES_SUB_TYPE_OPTIONS,
   COSMETIC_TYPE_OPTIONS,
   CategoryKey,
+  FitScale,
   LUXURY_BRANDS,
   PERFUME_VOLUME_OPTIONS,
   PerfumeGender,
@@ -111,7 +113,10 @@ export function ProductFormModal({
   const [subType, setSubType] = useState('');
   const [bagSize, setBagSize] = useState('');
   const [sizesInput, setSizesInput] = useState('');
+  const [noSize, setNoSize] = useState(false);
   const [materialFit, setMaterialFit] = useState('');
+  const [fitScale, setFitScale] = useState<FitScale>('standard');
+  const [fitNote, setFitNote] = useState('');
 
   const [caseSize, setCaseSize] = useState('');
   const [strapType, setStrapType] = useState('');
@@ -285,7 +290,10 @@ export function ProductFormModal({
       setBagSize(s.bag_size || '');
       const parsedSizes = parseSizesList(s);
       setSizesInput(parsedSizes.join(', '));
+      setNoSize(Boolean(s.no_size));
       setMaterialFit(s.material_fit || '');
+      setFitScale(normalizeFitScale(s.fit_scale));
+      setFitNote(s.fit_note || '');
 
       setCaseSize(s.case_size || '');
       setStrapType(s.strap_type || '');
@@ -324,7 +332,10 @@ export function ProductFormModal({
       setSubType('');
       setBagSize('');
       setSizesInput('');
+      setNoSize(false);
       setMaterialFit('');
+      setFitScale('standard');
+      setFitNote('');
       setCaseSize('');
       setStrapType('');
       setWaterResistance('');
@@ -459,15 +470,21 @@ export function ProductFormModal({
       if (season.trim()) obj.season = season.trim();
     } else if (category === 'clothes' || category === 'shoes') {
       if (category === 'clothes' && subType.trim()) obj.sub_type = subType.trim();
-      const sizesArray = sortSizesList(
-        sizesInput
-          .split(/[,،/]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
-        category
-      );
-      if (sizesArray.length > 0) obj.sizes = sizesArray;
+      if (noSize) {
+        obj.no_size = true;
+      } else {
+        const sizesArray = sortSizesList(
+          sizesInput
+            .split(/[,،/]+/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+          category
+        );
+        if (sizesArray.length > 0) obj.sizes = sizesArray;
+      }
       if (materialFit.trim()) obj.material_fit = materialFit.trim();
+      obj.fit_scale = fitScale;
+      if (fitNote.trim()) obj.fit_note = fitNote.trim();
     } else if (isAccessoriesCategory(category)) {
       if (subType.trim()) obj.sub_type = subType.trim();
     } else if (isBagCategory(category)) {
@@ -1040,99 +1057,133 @@ export function ProductFormModal({
                 )}
 
                 <div>
-                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                    <label className="block text-[11px] font-medium text-[#F8F7F4]/75">
-                      قەبارە بەردەستەکان (کلیک بۆ هەڵبژاردن / لابردن، × بۆ سڕینەوە لە لیست)
-                    </label>
+                  <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                     <button
                       type="button"
-                      onClick={() =>
-                        saveCategoryPresets(
-                          category,
-                          category === 'shoes' ? DEFAULT_SHOE_PRESETS : DEFAULT_CLOTHES_PRESETS
-                        )
-                      }
-                      className="text-[11px] text-[#F8F7F4]/45 hover:text-[#D4AF37]"
+                      onClick={() => setNoSize((prev) => !prev)}
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                        noSize
+                          ? 'border-sky-400 bg-sky-500/20 text-sky-200'
+                          : 'border-white/15 bg-[#131317] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                      }`}
                     >
-                      گەڕاندنەوەی لیستی بنەڕەتی
+                      <span
+                        className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                          noSize
+                            ? 'border-sky-300 bg-sky-400 text-[#0A0A0B]'
+                            : 'border-white/30 bg-transparent text-transparent'
+                        }`}
+                      >
+                        <Check className="h-2.5 w-2.5" />
+                      </span>
+                      <span>Free Size / قیاسی دیاریکراوی نییە</span>
                     </button>
+
+                    {!noSize && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          saveCategoryPresets(
+                            category,
+                            category === 'shoes' ? DEFAULT_SHOE_PRESETS : DEFAULT_CLOTHES_PRESETS
+                          )
+                        }
+                        className="text-[11px] text-[#F8F7F4]/45 hover:text-[#D4AF37]"
+                      >
+                        گەڕاندنەوەی لیستی بنەڕەتی
+                      </button>
+                    )}
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
-                    {displayedSizeOptions.map((sizeOpt) => {
-                      const checked = activeSizeTokens.some(
-                        (s) => s.toLowerCase() === sizeOpt.toLowerCase()
-                      );
-                      return (
-                        <div
-                          key={sizeOpt}
-                          className={`inline-flex min-h-[36px] items-center rounded-lg border transition-colors ${
-                            checked
-                              ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
-                              : 'border-white/15 bg-[#131317] text-[#F8F7F4]/65 hover:border-[#D4AF37]/40 hover:text-[#F8F7F4]'
-                          }`}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => togglePresetSize(sizeOpt)}
-                            className="inline-flex h-full items-center gap-1.5 px-2.5 py-1.5 font-tabular text-xs font-semibold"
-                          >
-                            <span
-                              className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                  {noSize ? (
+                    <div className="rounded-xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-xs text-sky-200">
+                      ئەم کاڵایە وەک <strong>Free Size</strong> پیشان دەدرێت و لە فلتەری «بێ قیاسەکان» لادەبرێت.
+                    </div>
+                  ) : (
+                    <>
+                      <label className="mb-2 block text-[11px] font-medium text-[#F8F7F4]/75">
+                        قەبارە بەردەستەکان (کلیک بۆ هەڵبژاردن / لابردن، × بۆ سڕینەوە لە لیست)
+                      </label>
+
+                      <div className="flex flex-wrap gap-2">
+                        {displayedSizeOptions.map((sizeOpt) => {
+                          const checked = activeSizeTokens.some(
+                            (s) => s.toLowerCase() === sizeOpt.toLowerCase()
+                          );
+                          return (
+                            <div
+                              key={sizeOpt}
+                              className={`inline-flex min-h-[36px] items-center rounded-lg border transition-colors ${
                                 checked
-                                  ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
-                                  : 'border-white/30 bg-transparent text-transparent'
+                                  ? 'border-[#D4AF37] bg-[#D4AF37]/20 text-[#D4AF37]'
+                                  : 'border-white/15 bg-[#131317] text-[#F8F7F4]/65 hover:border-[#D4AF37]/40 hover:text-[#F8F7F4]'
                               }`}
                             >
-                              <Check className="h-2.5 w-2.5" />
-                            </span>
-                            <span dir="ltr">{sizeOpt}</span>
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => togglePresetSize(sizeOpt)}
+                                className="inline-flex h-full items-center gap-1.5 px-2.5 py-1.5 font-tabular text-xs font-semibold"
+                              >
+                                <span
+                                  className={`flex h-3.5 w-3.5 items-center justify-center rounded border ${
+                                    checked
+                                      ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
+                                      : 'border-white/30 bg-transparent text-transparent'
+                                  }`}
+                                >
+                                  <Check className="h-2.5 w-2.5" />
+                                </span>
+                                <span dir="ltr">{sizeOpt}</span>
+                              </button>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeSizeFromProductAndPresets(sizeOpt);
-                            }}
-                            aria-label={`سڕینەوەی قەبارەی ${sizeOpt}`}
-                            title="سڕینەوە لە لیست"
-                            className="flex h-full items-center border-r border-white/10 px-1.5 text-[#F8F7F4]/45 transition-colors hover:text-[#FCA5A5]"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  removeSizeFromProductAndPresets(sizeOpt);
+                                }}
+                                aria-label={`سڕینەوەی قەبارەی ${sizeOpt}`}
+                                title="سڕینەوە لە لیست"
+                                className="flex h-full items-center border-r border-white/10 px-1.5 text-[#F8F7F4]/45 transition-colors hover:text-[#FCA5A5]"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
 
                 {/* Add New Custom Size + Material & Fit */}
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div>
-                    <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
-                      ➕ قیاسی نوێ ({category === 'shoes' ? 'وەک 42.5' : 'وەک 31 یان 4XL'})
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        dir="ltr"
-                        value={newSizeInput}
-                        onChange={(e) => setNewSizeInput(e.target.value)}
-                        onKeyDown={handleCustomSizeKeyDown}
-                        placeholder={category === 'shoes' ? '42.5' : '31'}
-                        className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleAddCustomSize}
-                        className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#D4AF37]/50 bg-[#131317] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]"
-                      >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>زیادکردن</span>
-                      </button>
+                  {!noSize && (
+                    <div>
+                      <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                        ➕ قیاسی نوێ ({category === 'shoes' ? 'وەک 42.5' : 'وەک 31 یان 4XL'})
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={newSizeInput}
+                          onChange={(e) => setNewSizeInput(e.target.value)}
+                          onKeyDown={handleCustomSizeKeyDown}
+                          placeholder={category === 'shoes' ? '42.5' : '31'}
+                          className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-left font-tabular text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCustomSize}
+                          className="inline-flex min-h-[34px] shrink-0 items-center gap-1 rounded-lg border border-[#D4AF37]/50 bg-[#131317] px-3 py-1.5 text-xs font-semibold text-[#D4AF37] transition-colors hover:bg-[#D4AF37] hover:text-[#0A0A0B]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>زیادکردن</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   <div>
                     <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
@@ -1145,6 +1196,50 @@ export function ProductFormModal({
                       placeholder="لۆکەی ١٠٠٪ - Slim Fit"
                       className="w-full rounded-lg border border-white/15 bg-[#131317] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
                     />
+                  </div>
+
+                  <div className="sm:col-span-2 rounded-xl border border-white/10 bg-[#131317] p-3">
+                    <label className="mb-2 block text-[11px] font-semibold text-[#F8F7F4]/85">
+                      📏 جۆری قالب (Fit Scale)
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      {(
+                        [
+                          { value: 'standard', label: 'ستاندارد (Standard)' },
+                          { value: 'large_cut', label: 'قالبی گەورە / Extra Wide (-١ قیاس)' },
+                          { value: 'small_cut', label: 'قالبی بچووک / تەسک (+١ قیاس)' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = fitScale === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => setFitScale(opt.value)}
+                            className={`min-h-[34px] rounded-full border px-3 py-1.5 text-[11px] font-semibold transition-colors ${
+                              active
+                                ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0B]'
+                                : 'border-white/15 bg-[#0A0A0B] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="mt-3">
+                      <label className="mb-1 block text-[11px] text-[#F8F7F4]/65">
+                        تێبینیی تایبەتی قیاس (ئارەزوومەندانە)
+                      </label>
+                      <input
+                        type="text"
+                        value={fitNote}
+                        onChange={(e) => setFitNote(e.target.value)}
+                        placeholder="بۆ پێی پان زۆر گونجاوە"
+                        className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
                   </div>
                 </div>
               </div>

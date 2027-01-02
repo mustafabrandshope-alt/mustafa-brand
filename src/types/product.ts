@@ -16,11 +16,16 @@ export interface ProductColorVariant {
   image_url: string;
 }
 
+export type FitScale = 'standard' | 'large_cut' | 'small_cut';
+
 export interface ApparelSpecs {
   sub_type?: string;
   bag_size?: string;
   sizes?: string[] | string;
+  no_size?: boolean;
   material_fit?: string;
+  fit_scale?: FitScale | string;
+  fit_note?: string;
   colors?: ProductColorVariant[];
 }
 

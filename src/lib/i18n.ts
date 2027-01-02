@@ -221,6 +221,19 @@ export interface StorefrontCopy {
   howToOrderStep1: string;
   howToOrderStep2: string;
   howToOrderStep3: string;
+  fitBannerShoesLarge: string;
+  fitBannerClothesLarge: string;
+  fitBannerSmall: string;
+  fitAdjustLargeNote: (base: string, adjusted: string) => string;
+  fitAdjustSmallNote: (base: string, adjusted: string) => string;
+  shoeChartLargeTip: string;
+  shoeChartSmallTip: string;
+  extraWideFilterLabel: string;
+  clothesSizeLabel: string;
+  freeSizeTag: string;
+  sizeAvailableHere: (size: string) => string;
+  sizeUnavailableHere: (size: string) => string;
+  browseOtherBySize: (size: string) => string;
   heroSlides: [
     { subtitle: string; title: string; cta: string },
     { subtitle: string; title: string; cta: string },
@@ -444,6 +457,26 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     howToOrderStep1: '١. کاڵا هەڵبژێرە',
     howToOrderStep2: '٢. زانیاری بنووسە',
     howToOrderStep3: '٣. لە واتساپ بینێرە',
+    fitBannerShoesLarge:
+      'قالبی گەورە (Extra Wide Fit) — بە زۆری ١ قیاس لە ستاندارد بچووکتر هەڵبژێرە (بۆ نموونە قیاسی ٤٢ ➔ ٤١)',
+    fitBannerClothesLarge:
+      'قالبی گەورە — ١ قیاس لە قیاسی ئاساییت بچووکتر هەڵبژێرە',
+    fitBannerSmall:
+      'قالبی تەسک / بچووک — ١ قیاس لە قیاسی ئاساییت گەورەتر هەڵبژێرە',
+    fitAdjustLargeNote: (base, adjusted) =>
+      `بەپێی کێش و باڵا ستاندارد (${base})ـە، بەڵام بەهۆی قالبی گەورەوە ${adjusted} پێشنیار دەکرێت`,
+    fitAdjustSmallNote: (base, adjusted) =>
+      `بەپێی کێش و باڵا ستاندارد (${base})ـە، بەڵام بەهۆی قالبی تەسکەوە ${adjusted} پێشنیار دەکرێت`,
+    shoeChartLargeTip:
+      'ئامۆژگاری: بەهۆی قالبی گەورە (Extra Wide)، ٠.٥ بۆ ١ قیاسی EU بچووکتر لە قیاسی ئاساییت هەڵبژێرە',
+    shoeChartSmallTip:
+      'ئامۆژگاری: بەهۆی قالبی بچووک / تەسک، ٠.٥ بۆ ١ قیاسی EU گەورەتر لە قیاسی ئاساییت هەڵبژێرە',
+    extraWideFilterLabel: 'Extra Wide / قالبی گەورە',
+    clothesSizeLabel: 'قیاس',
+    freeSizeTag: 'قەبارە: Free Size (گونجاو بۆ هەمووان)',
+    sizeAvailableHere: (size) => `قیاسی ${size} لەم کاڵایەدا بەردەستە`,
+    sizeUnavailableHere: (size) => `قیاسی گونجاو بۆ تۆ (${size}) لەم مۆدێلەدا نەماوە / بەردەست نییە`,
+    browseOtherBySize: (size) => `بینینی کاڵاکانی تر بە قیاسی ${size}`,
     heroSlides: [
       {
         subtitle: 'ستایل · کوالێتی · شیکپۆشی',
@@ -677,6 +710,26 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     howToOrderStep1: '١. اختر المنتج',
     howToOrderStep2: '٢. اكتب معلوماتك',
     howToOrderStep3: '٣. أرسل عبر واتساب',
+    fitBannerShoesLarge:
+      'قالب كبير (Extra Wide Fit) — يُنصح عادةً باختيار مقاس أصغر بدرجة واحدة عن المعتاد (مثلاً ٤٢ ➔ ٤١)',
+    fitBannerClothesLarge:
+      'قالب كبير — اختر مقاساً أصغر بدرجة واحدة عن مقاسك المعتاد',
+    fitBannerSmall:
+      'قالب ضيق / صغير — اختر مقاساً أكبر بدرجة واحدة عن مقاسك المعتاد',
+    fitAdjustLargeNote: (base, adjusted) =>
+      `مقاسك القياسي (${base})، وبسبب القالب الكبير ننصحك بمقاس ${adjusted}`,
+    fitAdjustSmallNote: (base, adjusted) =>
+      `مقاسك القياسي (${base})، وبسبب القالب الضيق ننصحك بمقاس ${adjusted}`,
+    shoeChartLargeTip:
+      'نصيحة: بسبب القالب الكبير (Extra Wide)، اختر مقاس EU أصغر بنصف إلى درجة واحدة عن المعتاد',
+    shoeChartSmallTip:
+      'نصيحة: بسبب القالب الضيق / الصغير، اختر مقاس EU أكبر بنصف إلى درجة واحدة عن المعتاد',
+    extraWideFilterLabel: 'Extra Wide / قالب كبير',
+    clothesSizeLabel: 'المقاس',
+    freeSizeTag: 'المقاس: Free Size (يناسب الجميع)',
+    sizeAvailableHere: (size) => `المقاس ${size} متوفر في هذا المنتج`,
+    sizeUnavailableHere: (size) => `المقاس المناسب لك (${size}) غير متوفر في هذا الموديل`,
+    browseOtherBySize: (size) => `عرض منتجات أخرى بمقاس ${size}`,
     heroSlides: [
       {
         subtitle: 'أناقة · جودة · فخامة',
@@ -910,6 +963,26 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     howToOrderStep1: '1. Pick item',
     howToOrderStep2: '2. Enter details',
     howToOrderStep3: '3. Send on WhatsApp',
+    fitBannerShoesLarge:
+      'Extra Wide Fit — we usually recommend going 1 size down from standard (e.g. EU 42 ➔ 41)',
+    fitBannerClothesLarge:
+      'Relaxed / Large Cut — choose 1 size smaller than your usual size',
+    fitBannerSmall:
+      'Slim / Small Cut — choose 1 size larger than your usual size',
+    fitAdjustLargeNote: (base, adjusted) =>
+      `Standard fit is ${base}, adjusted 1 size down to ${adjusted} for this large cut`,
+    fitAdjustSmallNote: (base, adjusted) =>
+      `Standard fit is ${base}, adjusted 1 size up to ${adjusted} for this slim cut`,
+    shoeChartLargeTip:
+      'Tip: For this Extra Wide cut, consider going 0.5 to 1 EU size down from your usual size',
+    shoeChartSmallTip:
+      'Tip: For this small/narrow cut, consider going 0.5 to 1 EU size up from your usual size',
+    extraWideFilterLabel: 'Extra Wide / Large Cut',
+    clothesSizeLabel: 'Size',
+    freeSizeTag: 'Size: Free Size (One Size Fits All)',
+    sizeAvailableHere: (size) => `Size ${size} is available for this item`,
+    sizeUnavailableHere: (size) => `Your recommended size (${size}) is unavailable in this model`,
+    browseOtherBySize: (size) => `Browse other items in size ${size}`,
     heroSlides: [
       {
         subtitle: 'Style · Quality · Elegance',

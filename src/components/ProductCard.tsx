@@ -49,7 +49,7 @@ export const ProductCard = memo(function ProductCard({
   const hasSecondImage = Boolean(product.image_url_2 && product.image_url_2.trim());
   const normalizedCat = normalizeCategory(product.category);
   const sizes =
-    normalizedCat === 'clothes' || normalizedCat === 'shoes'
+    !product.specs?.no_size && (normalizedCat === 'clothes' || normalizedCat === 'shoes')
       ? parseSizesList(product.specs)
       : [];
   const colorVariants = parseColorVariants(product.specs);

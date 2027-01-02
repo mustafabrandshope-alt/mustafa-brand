@@ -34,7 +34,9 @@ import {
   getStockBadge,
   hasActiveDiscount,
   isBagCategory,
+  isFreeSizeProduct,
   normalizeCategory,
+  normalizeFitScale,
   normalizePerfumeVolume,
   parseColorVariants,
   parseSizesList,
@@ -80,6 +82,7 @@ interface ProductModalProps {
     selectedColor?: string,
     selectedColorImage?: string
   ) => void;
+  onBrowseSize?: (size: string, category: 'clothes' | 'shoes') => void;
 }
 
 export function ProductModal({
@@ -102,6 +105,7 @@ export function ProductModal({
   onSelectProduct,
   onAddToCart,
   onBuyNow,
+  onBrowseSize,
 }: ProductModalProps) {
   const t = TRANSLATIONS[lang];
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -210,10 +214,13 @@ export function ProductModal({
 
   const normalizedCategory = product ? normalizeCategory(product.category) : 'clothes';
   const specs = product?.specs || null;
+  const isFreeSize = isFreeSizeProduct(product);
   const availableSizes =
-    normalizedCategory === 'clothes' || normalizedCategory === 'shoes'
+    !isFreeSize && (normalizedCategory === 'clothes' || normalizedCategory === 'shoes')
       ? parseSizesList(specs)
       : [];
+  const fitScale = normalizeFitScale(specs?.fit_scale);
+  const fitNote = (specs?.fit_note || '').trim();
 
   const productSubType = product ? getProductSubType(product) : '';
   const perfumeGenderLabel = specs?.gender ? formatPerfumeGender(specs.gender, lang) : '';
@@ -1135,9 +1142,45 @@ export function ProductModal({
                     </div>
                   )}
 
-                  {/* Interactive Size Selection for Clothes & Shoes */}
-                  {availableSizes.length > 0 && (
+                  {/* Free Size Tag (e.g. Caps, Socks, or specs.no_size) */}
+                  {isFreeSize && (
                     <div className="mt-5">
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E4E4E7] bg-[#F4F4F5] px-3.5 py-1.5 text-xs font-semibold text-[#111111] dark:border-[#27272A] dark:bg-[#1C1C21] dark:text-white">
+                        {t.freeSizeTag}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Interactive Size Selection for Clothes & Shoes */}
+                  {!isFreeSize && availableSizes.length > 0 && (
+                    <div className="mt-5">
+                      {(fitScale === 'large_cut' || fitScale === 'small_cut' || Boolean(fitNote)) && (
+                        <div className="mb-3 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-950 dark:border-amber-400/35 dark:bg-amber-950/35 dark:text-amber-200">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+                          <div className="min-w-0">
+                            {fitScale === 'large_cut' && (
+                              <p className="font-semibold">
+                                {normalizedCategory === 'shoes'
+                                  ? t.fitBannerShoesLarge
+                                  : t.fitBannerClothesLarge}
+                              </p>
+                            )}
+                            {fitScale === 'small_cut' && (
+                              <p className="font-semibold">{t.fitBannerSmall}</p>
+                            )}
+                            {fitNote && (
+                              <p
+                                className={`text-[11px] opacity-90 ${
+                                  fitScale !== 'standard' ? 'mt-0.5' : 'font-medium'
+                                }`}
+                              >
+                                {fitNote}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2">
                           <span className="text-xs font-semibold text-[#111111] dark:text-white">
@@ -1200,10 +1243,21 @@ export function ProductModal({
                             lang={lang}
                             availableSizes={availableSizes}
                             selectedSize={selectedSize}
+                            fitScale={fitScale}
+                            fitNote={fitNote}
+                            subType={productSubType}
                             onSelectSize={(sz) => {
                               setSelectedSize(sz);
                               setSizeError(false);
                             }}
+                            onBrowseSize={
+                              onBrowseSize
+                                ? (sz) => {
+                                    onBrowseSize(sz, normalizedCategory);
+                                    onClose();
+                                  }
+                                : undefined
+                            }
                             onClose={() => setShowSizeGuide(false)}
                           />
                         )}
