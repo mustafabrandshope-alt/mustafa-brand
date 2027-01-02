@@ -254,6 +254,12 @@ export interface StoreSettingsData {
   logo_url?: string;
   whatsapp_number?: string;
   instagram_url?: string;
+  tiktok_url?: string;
+  live_notify_channel_url?: string;
+  is_tiktok_live?: boolean;
+  live_message_ku?: string;
+  live_message_ar?: string;
+  live_message_en?: string;
   maps_url?: string;
   working_hours?: string;
   delivery_fees?: Record<string, number>;

@@ -234,6 +234,8 @@ export interface StorefrontCopy {
   sizeAvailableHere: (size: string) => string;
   sizeUnavailableHere: (size: string) => string;
   browseOtherBySize: (size: string) => string;
+  watchLiveBtn: string;
+  notifyLiveChannelBtn: string;
   heroSlides: [
     { subtitle: string; title: string; cta: string },
     { subtitle: string; title: string; cta: string },
@@ -477,6 +479,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     sizeAvailableHere: (size) => `قیاسی ${size} لەم کاڵایەدا بەردەستە`,
     sizeUnavailableHere: (size) => `قیاسی گونجاو بۆ تۆ (${size}) لەم مۆدێلەدا نەماوە / بەردەست نییە`,
     browseOtherBySize: (size) => `بینینی کاڵاکانی تر بە قیاسی ${size}`,
+    watchLiveBtn: 'بینینی لایڤ لە تیکتۆک',
+    notifyLiveChannelBtn: 'ئاگادارم بکەرەوە بۆ لایڤەکان',
     heroSlides: [
       {
         subtitle: 'ستایل · کوالێتی · شیکپۆشی',
@@ -730,6 +734,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     sizeAvailableHere: (size) => `المقاس ${size} متوفر في هذا المنتج`,
     sizeUnavailableHere: (size) => `المقاس المناسب لك (${size}) غير متوفر في هذا الموديل`,
     browseOtherBySize: (size) => `عرض منتجات أخرى بمقاس ${size}`,
+    watchLiveBtn: 'مشاهدة البث على تيك توك',
+    notifyLiveChannelBtn: 'أبلغني عن البث المباشر',
     heroSlides: [
       {
         subtitle: 'أناقة · جودة · فخامة',
@@ -983,6 +989,8 @@ export const TRANSLATIONS: Record<SupportedLang, StorefrontCopy> = {
     sizeAvailableHere: (size) => `Size ${size} is available for this item`,
     sizeUnavailableHere: (size) => `Your recommended size (${size}) is unavailable in this model`,
     browseOtherBySize: (size) => `Browse other items in size ${size}`,
+    watchLiveBtn: 'Watch Live on TikTok',
+    notifyLiveChannelBtn: 'Notify me for Live streams',
     heroSlides: [
       {
         subtitle: 'Style · Quality · Elegance',

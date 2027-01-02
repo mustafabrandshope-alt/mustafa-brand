@@ -3,6 +3,7 @@ import {
   AlertCircle,
   ArrowDown,
   ArrowUp,
+  Bell,
   Camera,
   Check,
   Copy,
@@ -12,6 +13,7 @@ import {
   MapPin,
   Palette,
   Phone,
+  Radio,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -888,6 +890,130 @@ export function StoreSettingsTab({
               </div>
             );
           })}
+        </div>
+      </section>
+
+      {/* 3.5 TikTok & Live Stream Controls */}
+      <section
+        className={`rounded-xl border p-5 transition-colors ${
+          settings.is_tiktok_live
+            ? 'border-[#DC2626]/55 bg-[#191113]'
+            : 'border-white/10 bg-[#131317]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
+          <div className="min-w-0">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-[#F8F7F4]">
+              <Radio
+                className={`h-4 w-4 ${
+                  settings.is_tiktok_live ? 'animate-pulse text-[#EF4444]' : 'text-[#D4AF37]'
+                }`}
+              />
+              <span>🎥 تیکتۆک و پەخشی ڕاستەوخۆ (Live)</span>
+            </h3>
+            <p className="mt-1 text-xs text-[#F8F7F4]/60">
+              هەر کاتێک چوویتە لایڤ لە تیکتۆک، سویچەکە هەڵبکە تا بۆنەری LIVE لەسەر فرۆشگاکە پیشان بدرێت.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={Boolean(settings.is_tiktok_live)}
+            onClick={() =>
+              onChange({
+                ...settings,
+                is_tiktok_live: !settings.is_tiktok_live,
+              })
+            }
+            className={`inline-flex min-h-[40px] shrink-0 items-center gap-2.5 rounded-full border px-4 py-1.5 text-xs font-bold transition-all ${
+              settings.is_tiktok_live
+                ? 'border-[#EF4444] bg-[#DC2626] text-white shadow-[0_0_20px_-4px_rgba(220,38,38,0.65)]'
+                : 'border-white/20 bg-[#0A0A0B] text-[#F8F7F4]/80 hover:border-[#D4AF37]/60'
+            }`}
+          >
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${
+                settings.is_tiktok_live ? 'animate-pulse bg-white' : 'bg-zinc-500'
+              }`}
+            />
+            <span>{settings.is_tiktok_live ? 'LIVE NOW — چالاکە' : 'OFF — ناچالاکە'}</span>
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div>
+            <label className="mb-1 block text-xs text-[#F8F7F4]/75">
+              لینکی ئەکاونتی تیکتۆک (TikTok Account URL)
+            </label>
+            <input
+              type="url"
+              dir="ltr"
+              value={settings.tiktok_url || ''}
+              onChange={(e) => onChange({ ...settings, tiktok_url: e.target.value })}
+              placeholder="https://www.tiktok.com/@mustafabrand"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 flex items-center gap-1.5 text-xs text-[#F8F7F4]/75">
+              <Bell className="h-3.5 w-3.5 text-[#D4AF37]" />
+              <span>لینکی کەناڵی ئاگادارکردنەوەی لایڤ (WhatsApp / Telegram Channel - ئارەزوومەندانە)</span>
+            </label>
+            <input
+              type="url"
+              dir="ltr"
+              value={settings.live_notify_channel_url || ''}
+              onChange={(e) =>
+                onChange({ ...settings, live_notify_channel_url: e.target.value })
+              }
+              placeholder="https://whatsapp.com/channel/... یان https://t.me/..."
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3.5 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+          <div>
+            <label className="mb-1 block text-xs text-[#F8F7F4]/70">
+              پەیامی بۆنەری لایڤ (کوردی)
+            </label>
+            <input
+              type="text"
+              value={settings.live_message_ku ?? ''}
+              onChange={(e) => onChange({ ...settings, live_message_ku: e.target.value })}
+              placeholder="ئێستا لە تیکتۆک لە لایڤداین! وەرە ناو پەخشی ڕاستەوخۆ"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-[#F8F7F4]/70">
+              پەیامی بۆنەری لایڤ (عەرەبی)
+            </label>
+            <input
+              type="text"
+              value={settings.live_message_ar ?? ''}
+              onChange={(e) => onChange({ ...settings, live_message_ar: e.target.value })}
+              placeholder="نحن الآن في بث مباشر على تيك توك! انضم إلينا الآن"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1 block text-xs text-[#F8F7F4]/70">
+              پەیامی بۆنەری لایڤ (English)
+            </label>
+            <input
+              type="text"
+              dir="ltr"
+              value={settings.live_message_en ?? ''}
+              onChange={(e) => onChange({ ...settings, live_message_en: e.target.value })}
+              placeholder="We are LIVE on TikTok right now! Join the stream"
+              className="w-full rounded-lg border border-white/15 bg-[#0A0A0B] px-3 py-2 text-left font-latin text-xs text-[#F8F7F4] focus:border-[#D4AF37] focus:outline-none"
+            />
+          </div>
         </div>
       </section>
 

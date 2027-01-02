@@ -19,6 +19,7 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Bell,
 } from 'lucide-react';
 import {
   formatIQD,
@@ -73,7 +74,7 @@ import { ProductModal } from '../components/ProductModal';
 import { CartDrawer } from '../components/CartDrawer';
 import { WishlistDrawer } from '../components/WishlistDrawer';
 import { BrandMonogramMark, StoreLogo } from '../components/StoreLogo';
-import { InstagramButton, InstagramIcon } from '../components/SocialLinks';
+import { InstagramButton, InstagramIcon, TikTokIcon } from '../components/SocialLinks';
 import { SeasonalParticles } from '../components/SeasonalParticles';
 import { StorefrontHeader } from '../components/StorefrontHeader';
 import { MobileBottomBar } from '../components/MobileBottomBar';
@@ -224,6 +225,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
   const [addedToast, setAddedToast] = useState<string | null>(null);
   const [infoToast, setInfoToast] = useState<string | null>(null);
+  const [isLiveBannerDismissed, setIsLiveBannerDismissed] = useState(false);
+  const prevIsLiveRef = useRef<boolean>(Boolean(initialCachedSettings?.is_tiktok_live));
   const toastTimerRef = useRef<number | null>(null);
   const adminTapCountRef = useRef(0);
   const adminTapTimerRef = useRef<number | null>(null);
@@ -378,6 +381,46 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       cancelled = true;
     };
   }, [hasExplicitThemeChoice]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const silentRefreshSettings = () => {
+      if (cancelled) return;
+      fetchStoreSettings()
+        .then((settingsRes) => {
+          if (cancelled) return;
+          setStoreSettings((prev) =>
+            JSON.stringify(prev) === JSON.stringify(settingsRes) ? prev : settingsRes
+          );
+        })
+        .catch(() => {
+          // Silent background refresh
+        });
+    };
+
+    const settingsPollId = window.setInterval(silentRefreshSettings, 60_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') silentRefreshSettings();
+    };
+    window.addEventListener('focus', silentRefreshSettings);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(settingsPollId);
+      window.removeEventListener('focus', silentRefreshSettings);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    const isNowLive = Boolean(storeSettings.is_tiktok_live);
+    if (isNowLive && !prevIsLiveRef.current) {
+      setIsLiveBannerDismissed(false);
+    }
+    prevIsLiveRef.current = isNowLive;
+  }, [storeSettings.is_tiktok_live]);
 
   useEffect(() => {
     const rawLogo = storeSettings.logo_url?.trim();
@@ -1312,6 +1355,72 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
       />
 
       <main className="mx-auto max-w-6xl px-4 pt-16 sm:px-6 md:pt-[108px]">
+        {/* Pulsing TikTok LIVE Top Banner (only when is_tiktok_live is ON) */}
+        {(() => {
+          const isLive = Boolean(storeSettings.is_tiktok_live);
+          if (!isLive || isLiveBannerDismissed) return null;
+          const rawTikTok = storeSettings.tiktok_url?.trim() || '';
+          const safeTikTokUrl = /^https?:\/\//i.test(rawTikTok) ? rawTikTok : '';
+          const liveMsg =
+            lang === 'en'
+              ? storeSettings.live_message_en?.trim() ||
+                DEFAULT_STORE_SETTINGS.live_message_en ||
+                ''
+              : lang === 'ar'
+              ? storeSettings.live_message_ar?.trim() ||
+                DEFAULT_STORE_SETTINGS.live_message_ar ||
+                ''
+              : storeSettings.live_message_ku?.trim() ||
+                DEFAULT_STORE_SETTINGS.live_message_ku ||
+                '';
+
+          return (
+            <div className="mt-2 sm:mt-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-[#DC2626]/40 bg-[#111111] px-3.5 py-2.5 text-white shadow-lg dark:border-[#EF4444]/45 dark:bg-[#191113]">
+                <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                  <span
+                    dir="ltr"
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#DC2626] px-2.5 py-1 text-[10px] font-bold tracking-wider text-white"
+                  >
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-white" />
+                    <span>LIVE</span>
+                  </span>
+                  <p className="min-w-0 flex-1 text-xs font-semibold leading-snug text-white sm:text-[13px]">
+                    {liveMsg}
+                  </p>
+                </div>
+
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {safeTikTokUrl && (
+                    <a
+                      href={safeTikTokUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[34px] items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-3.5 py-1.5 text-[11px] font-bold text-[#111111] transition-transform hover:scale-[1.02] active:scale-95"
+                    >
+                      <TikTokIcon className="h-3.5 w-3.5 shrink-0" />
+                      <span>{t.watchLiveBtn}</span>
+                      {isRtl ? (
+                        <ArrowLeft className="h-3 w-3 shrink-0" />
+                      ) : (
+                        <ArrowRight className="h-3 w-3 shrink-0" />
+                      )}
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setIsLiveBannerDismissed(true)}
+                    aria-label="Close"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors hover:bg-white/15 hover:text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* Clean Pure-Image 3-Slide Hero Banner (Balanced Aspect Ratio, No Cropping) */}
         <section
           aria-label="Hero Carousel"
@@ -2198,8 +2307,8 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
             <span>{liveWorkingHours}</span>
           </p>
 
-          {/* 3 Sleek Compact Pill Buttons in ONE Horizontal Row */}
-          <div className="mt-3.5 flex w-full max-w-md flex-nowrap items-center justify-center gap-2 sm:gap-2.5">
+          {/* Sleek Compact Social & Contact Pill Buttons */}
+          <div className="mt-3.5 flex w-full max-w-xl flex-wrap items-center justify-center gap-2 sm:gap-2.5">
             <a
               href={liveMapsUrl}
               target="_blank"
@@ -2220,6 +2329,22 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
               <span dir="ltr" className="font-latin">Instagram</span>
             </a>
 
+            {(() => {
+              const rawTikTok = storeSettings.tiktok_url?.trim() || '';
+              if (!/^https?:\/\//i.test(rawTikTok)) return null;
+              return (
+                <a
+                  href={rawTikTok}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[34px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-xs font-medium text-[#111111] transition-colors hover:border-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-white dark:hover:border-white whitespace-nowrap shrink-0 sm:px-4"
+                >
+                  <TikTokIcon className="h-3.5 w-3.5 shrink-0" />
+                  <span dir="ltr" className="font-latin">TikTok</span>
+                </a>
+              );
+            })()}
+
             <a
               href={liveWhatsAppUrl}
               target="_blank"
@@ -2231,14 +2356,32 @@ export function StorefrontPage({ onNavigateAdmin }: StorefrontPageProps) {
             </a>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setIsDeliveryInfoOpen(true)}
-            className="mt-2.5 inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white"
-          >
-            <Info className="h-3.5 w-3.5 shrink-0" />
-            <span>{t.deliveryInfoBtn}</span>
-          </button>
+          <div className="mt-2.5 flex flex-wrap items-center justify-center gap-2">
+            {(() => {
+              const rawChannel = storeSettings.live_notify_channel_url?.trim() || '';
+              if (!/^https?:\/\//i.test(rawChannel)) return null;
+              return (
+                <a
+                  href={rawChannel}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-[11px] font-medium text-[#111111] transition-colors hover:border-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-white dark:hover:border-white whitespace-nowrap"
+                >
+                  <Bell className="h-3.5 w-3.5 shrink-0" />
+                  <span>{t.notifyLiveChannelBtn}</span>
+                </a>
+              );
+            })()}
+
+            <button
+              type="button"
+              onClick={() => setIsDeliveryInfoOpen(true)}
+              className="inline-flex min-h-[32px] items-center justify-center gap-1.5 rounded-full border border-zinc-200 bg-[#F4F4F5] px-3.5 py-1 text-[11px] font-medium text-[#52525B] transition-colors hover:border-[#111111] hover:text-[#111111] dark:border-zinc-800 dark:bg-[#1C1C21] dark:text-[#A1A1AA] dark:hover:border-white dark:hover:text-white whitespace-nowrap"
+            >
+              <Info className="h-3.5 w-3.5 shrink-0" />
+              <span>{t.deliveryInfoBtn}</span>
+            </button>
+          </div>
 
           <span
             dir="ltr"
